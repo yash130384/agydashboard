@@ -114,8 +114,10 @@ _SUFFIX_PATTERNS = [
     re.compile(r"_batteriespannung$"),
     re.compile(r"_batterietyp$"),
     re.compile(r"_batterie$"),
-    re.compile(r"_temperatur(?:_\d+)?$"),
-    re.compile(r"_luftfeuchtigkeit$"),
+    re.compile(r"_temperatur(?:e)?(?:_\d+)?$"),
+    re.compile(r"_luftfeuchtigkeit(?:_\d+)?$"),
+    re.compile(r"_luftfeuchte(?:_\d+)?$"),
+    re.compile(r"_humidity(?:_\d+)?$"),
     re.compile(r"_ein_aus_ubergangszeit$"),
     re.compile(r"_einschalthelligkeit$"),
     re.compile(r"_einschaltstromstarke$"),
@@ -1110,3 +1112,6 @@ def register_house_routes(app, ha_service, is_section_authorized):
             "x": final_x,
             "y": final_y,
         })
+
+    from climate_cockpit import register_climate_cockpit_routes
+    register_climate_cockpit_routes(app, ha_service, is_section_authorized)

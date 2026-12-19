@@ -73,7 +73,7 @@ if psutil:
 # Flask Import (zwingend erforderlich; Fallback-HTTP-Server wurde entfernt)
 from flask import Flask, jsonify, render_template, render_template_string, request, send_from_directory, send_file, Response, stream_with_context, redirect, make_response
 USE_FLASK = True
-ASSET_VERSION = "14"  # bei jeder Änderung an static/css|lcars*.css bzw. static/js/lcars_dashboard.js erhöhen (Cache-Busting)
+ASSET_VERSION = "15"  # bei jeder Änderung an static/css|lcars*.css bzw. static/js/lcars_dashboard.js erhöhen (Cache-Busting)
 
 # Sekundär-Services (ESPN, Cycle, Knowledge, Research) werden erst on-demand beim ersten Request geladen
 espn_client = None

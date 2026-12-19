@@ -50,6 +50,7 @@
   <link rel="stylesheet" href="/static/css/lcars.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/css/vision_glass.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/css/house.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/static/css/climate_cockpit.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/leaflet/leaflet.css">
   <script src="/static/leaflet/leaflet.js"></script>
   <script>
@@ -298,7 +299,138 @@
 
         <!-- KATEGORIE 1: SYSTEM & 24H SENSOR VERLAUF (KOMBINIERT) -->
         <section class="lcars-section active-section" id="section-system">
-          <div class="lcars-header-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+
+          <!-- ================================================================= -->
+          <!-- WOHNRAUM & KLIMA // ETAGEN-COCKPIT (HAUPTSEITE OBEN)              -->
+          <!-- ================================================================= -->
+          <div id="livingCockpit" class="hc-cockpit" aria-label="Wohnraum und Klima Cockpit">
+            <div class="hc-header">
+              <div class="hc-title-group">
+                <span class="hc-title-badge" aria-hidden="true">🏠</span>
+                <div>
+                  <h2 class="hc-title">WOHNRAUM &amp; KLIMA</h2>
+                  <div class="hc-subtitle">ETAGEN-STEUERUNG · LÜFTUNG · TEMPERATUR · LICHT</div>
+                </div>
+                <span id="hcDemoBadge" class="hc-pill hc-pill-demo" style="display:none;" title="Home Assistant nicht konfiguriert — interaktive Demo-Daten aktiv">DEMO</span>
+              </div>
+
+              <div class="hc-header-actions">
+                <div id="hcOutdoorPill" class="hc-outdoor-pill" title="Außentemperatur &amp; Außenfeuchte für Lüftungsberechnung">
+                  <span class="hc-outdoor-icon">🌤️</span>
+                  <span id="hcOutdoorText">AUSSEN -- °C · -- %</span>
+                </div>
+                <div class="hc-range-group" role="group" aria-label="Verlaufszeitraum">
+                  <button type="button" class="hc-range-btn" data-hours="6" onclick="setCockpitHistoryHours(6)">6H</button>
+                  <button type="button" class="hc-range-btn" data-hours="12" onclick="setCockpitHistoryHours(12)">12H</button>
+                  <button type="button" class="hc-range-btn active" data-hours="24" onclick="setCockpitHistoryHours(24)">24H</button>
+                </div>
+                <button type="button" class="hc-action-btn" id="hcWallModeBtn" onclick="toggleCockpitWallMode()" title="Vollbild-Wanddisplay Modus (nur Wohnraum-Cockpit anzeigen)">
+                  <span>🖥️</span> <span id="hcWallModeLabel">WAND-MODUS</span>
+                </button>
+                <button type="button" class="hc-action-btn" onclick="switchCategory('house')" title="2D/3D Grundriss &amp; Geräte-Zuordnung öffnen">
+                  <span>🗺️</span> <span>GRUNDRISS</span>
+                </button>
+                <button type="button" class="hc-action-btn hc-icon-btn" id="hcRefreshBtn" onclick="refreshLivingCockpit(true)" title="Raumdaten &amp; Verlauf aktualisieren" aria-label="Aktualisieren">
+                  <span>⟳</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- LÜFTUNGS- & STATUS-BANNER -->
+            <div id="hcSummaryStrip" class="hc-summary-strip">
+              <div id="hcVentBanner" class="hc-vent-banner is-ok">
+                <span class="hc-vent-banner-icon">💨</span>
+                <span id="hcVentBannerText" class="hc-vent-banner-text">Lade Raumklima &amp; Lüftungsanalyse…</span>
+                <div id="hcVentAlertChips" class="hc-vent-chips"></div>
+              </div>
+              <div class="hc-quick-kpis">
+                <div class="hc-kpi-chip" id="hcKpiAvgClimate" title="Durchschnitt im Haus">
+                  <span class="hc-kpi-lbl">HAUS Ø</span>
+                  <strong id="hcKpiClimateVal">-- °C · -- %</strong>
+                </div>
+                <button type="button" class="hc-kpi-chip hc-kpi-lights" id="hcKpiLightsBtn" onclick="toggleCockpitAllLightsPopover()" title="Alle aktiven Lichter im Überblick">
+                  <span class="hc-kpi-lbl">💡 LICHTER</span>
+                  <strong id="hcKpiLightsVal">0 / 0 AN</strong>
+                </button>
+              </div>
+            </div>
+
+            <!-- ETAGEN-NAVIGATION (TOUCH & MAUS) -->
+            <div class="hc-floor-bar">
+              <div id="hcFloorTabs" class="hc-floor-tabs" role="tablist" aria-label="Etagen"></div>
+              <div class="hc-floor-nav-arrows">
+                <span class="hc-swipe-hint" id="hcSwipeHint">⇄ WISCHEN ODER TIPPEN</span>
+                <button type="button" class="hc-nav-arrow" id="hcPrevFloorBtn" onclick="stepCockpitFloor(-1)" aria-label="Vorherige Etage">‹</button>
+                <button type="button" class="hc-nav-arrow" id="hcNextFloorBtn" onclick="stepCockpitFloor(1)" aria-label="Nächste Etage">›</button>
+              </div>
+            </div>
+
+            <!-- HORIZONTALE TOUCH-SWIPE ETAGE-ANSICHT -->
+            <div id="hcFloorViewport" class="hc-floor-viewport">
+              <div id="hcFloorTrack" class="hc-floor-track">
+                <div class="hc-loading-card">Lade Wohnraum-Cockpit…</div>
+              </div>
+            </div>
+
+            <!-- NICHT ZUGEORDNETE GERÄTE (SCHNELLZUGRIFF & RAUM-ZUORDNUNG) -->
+            <div id="hcUnassignedWrap" class="hc-unassigned-wrap" style="display:none;">
+              <button type="button" class="hc-unassigned-toggle" id="hcUnassignedToggle" onclick="toggleCockpitUnassigned()">
+                <span>📌 NICHT ZUGEORDNETE LICHTER / GERÄTE (<span id="hcUnassignedCount">0</span>)</span>
+                <span id="hcUnassignedArrow">▼</span>
+              </button>
+              <div id="hcUnassignedBody" class="hc-unassigned-body" style="display:none;"></div>
+            </div>
+          </div>
+
+          <!-- PRÄZISIONS-DREHREGLER MODAL -->
+          <div id="hcDialModal" class="hc-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="hcDialModalTitle">
+            <div class="hc-modal-card hc-dial-modal-card">
+              <div class="hc-modal-head">
+                <div>
+                  <div id="hcDialModalTitle" class="hc-modal-title">THERMOSTAT</div>
+                  <div id="hcDialModalSub" class="hc-modal-sub">IST: -- °C</div>
+                </div>
+                <button type="button" class="hc-modal-close" onclick="closeCockpitDialModal()" aria-label="Schließen">✕</button>
+              </div>
+              <div class="hc-dial-modal-body">
+                <div id="hcModalDial" class="heating-dial hc-modal-dial" tabindex="0" role="slider" aria-valuemin="14" aria-valuemax="26" aria-valuenow="20">
+                  <svg class="heating-dial-svg" viewBox="0 0 200 200" width="200" height="200" aria-hidden="true"></svg>
+                </div>
+                <div class="hc-dial-presets">
+                  <button type="button" class="hc-preset-btn" onclick="applyCockpitDialPreset(17.5)">🌙 17,5°</button>
+                  <button type="button" class="hc-preset-btn" onclick="applyCockpitDialPreset(19.5)">🛏️ 19,5°</button>
+                  <button type="button" class="hc-preset-btn" onclick="applyCockpitDialPreset(21.0)">🏠 21,0°</button>
+                  <button type="button" class="hc-preset-btn" onclick="applyCockpitDialPreset(22.5)">🔥 22,5°</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RAUM-DETAIL & VERLAUFS-MODAL -->
+          <div id="hcDetailModal" class="hc-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="hcDetailModalTitle">
+            <div class="hc-modal-card hc-detail-modal-card">
+              <div class="hc-modal-head">
+                <div>
+                  <div id="hcDetailModalTitle" class="hc-modal-title">RAUM-TELEMETRIE</div>
+                  <div id="hcDetailModalSub" class="hc-modal-sub">--</div>
+                </div>
+                <button type="button" class="hc-modal-close" onclick="closeCockpitDetailModal()" aria-label="Schließen">✕</button>
+              </div>
+              <div id="hcDetailStatsRow" class="hc-detail-stats"></div>
+              <div class="hc-detail-chart-wrap">
+                <canvas id="hcDetailChartCanvas"></canvas>
+              </div>
+              <div id="hcDetailPhysicsBox" class="hc-detail-physics"></div>
+            </div>
+          </div>
+
+          <!-- UNDO TOAST FÜR SOLLWERT-ÄNDERUNGEN -->
+          <div id="hcUndoToast" class="heating-undo-toast hc-undo-toast" role="status" aria-live="polite" style="display:none;">
+            <span id="hcUndoText" class="heating-undo-text"></span>
+            <button type="button" id="hcUndoBtn" class="heating-undo-btn">RÜCKGÄNGIG</button>
+          </div>
+
+          <div class="lcars-header-bar hc-system-divider" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
             <div style="display:flex; align-items:center; gap:0.8rem; flex-wrap:wrap;">
               <h2>SYSTEM STATUS & 24H VERLAUF</h2>
               <span class="lcars-pill-tag">LIVE ODN METRIKEN</span>
@@ -5825,6 +5957,7 @@
   var currentLcarsUser = {{ current_user_json | default('null') | safe }};
 </script>
 <script src="/static/js/lcars_dashboard.js?v={{ asset_version }}"></script>
+<script src="/static/js/climate_cockpit.js?v={{ asset_version }}"></script>
 
 <audio id="alarmAudio" src="/static/audio/rogue_one_alarm.mp3" preload="auto"></audio>
 
