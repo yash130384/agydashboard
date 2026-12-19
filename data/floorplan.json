@@ -1,0 +1,1391 @@
+{
+  "schema": 2,
+  "house": "Kunuliesenberg Kehre 28C, 22848 Norderstedt",
+  "source": "Wohnpark Waldbühne, Zeile 12 Haus 4 – Grundrisse EG/OG/DG (Broschüre Feldsien Architekten BDA)",
+  "unit": "m",
+  "footprint": {
+    "width": 4.67,
+    "depth": 11.06
+  },
+  "walls": {
+    "outer": 0.22,
+    "inner": 0.1
+  },
+  "orientation": {
+    "arrow_at_top": "SSW",
+    "bearing_deg": 202.5,
+    "note": "Plan-oben = SSW (Garten-/Terrassenseite). Die Dachterrasse im DG mit der 900-W-Solaranlage zeigt nach SSW."
+  },
+  "solar": {
+    "device_id": "solar",
+    "name": "Solaranlage",
+    "room": "dg_terrasse",
+    "x": 2.6,
+    "y": 1.2,
+    "bearing_deg": 202.5,
+    "note": "900 W Balkonkraftwerk / Speicher auf der Dachterrasse, Ausrichtung SSW",
+    "entities": {
+      "pv_power": "sensor.christophs_energiespeicher_solarleistung",
+      "battery_soc": "sensor.christophs_energiespeicher_ladestand",
+      "battery_power": "sensor.christophs_energiespeicher_akkuleistung",
+      "house_load": "sensor.system_casa_de_christoph_hausbedarf",
+      "grid_import": "sensor.ecotracker_netznutzung",
+      "grid_export": "sensor.ecotracker_netzeinspeisung",
+      "yield_total": "sensor.system_casa_de_christoph_ertrag_gesamt"
+    }
+  },
+  "levels": [
+    {
+      "id": "eg",
+      "name": "Erdgeschoss",
+      "short": "EG",
+      "wall_height": 2.6,
+      "trace": {
+        "image": "data/floorplans_src/eg_plan_bw.jpg",
+        "px_per_m": 184.2,
+        "notes": "Vermessen aus eg_plan_bw.jpg & eg.jpg (Maßstabsbalken 0–2 m sowie Rohbaumaße 4,67 / 6,85 / 0,24 / 3,535 / 3,975 / 1,15 / 2,185 / 0,115 / 2,37 / 1,76 / 1,825). Lichte Gesamttiefe 6,85 + 0,24 + 3,535 = 10,625 m -> Außenkontur 4,67 × 11,06 m bei Außenwand 0,22 m (im Plan ist die linke Kommunwand schmaler ~0,19 m, die rechte Giebelwand breiter ~0,38 m; für einheitliche Außenbreite 4,67 m und Außenwand-Gap 0,22 m leicht auf lichte Breite 4,23 m skaliert, daher ~-10 % Flächenabweichung bei Wohnen/Küche). Durchgang Wohnen–Küche (x≈2,90–3,80) im Plan ohne Türblatt (offen). Abstellraum rechts nur gestrichelt angedeutet (kein Türbogen). Treppe (10 Stufen, aufwärts) liegt im nördlichen/oberen Treppenlauf der Diele; WC-Tür schwingt nach außen in die Diele; Terrassenverglasung oben bodentief (sill 0.0, ohne Schwenkbogen)."
+      },
+      "outline": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4.67,
+          0.0
+        ],
+        [
+          4.67,
+          11.06
+        ],
+        [
+          0.0,
+          11.06
+        ]
+      ],
+      "rooms": [
+        {
+          "id": "eg_wohnen",
+          "name": "Wohnzimmer",
+          "plan_label": "Wohnen",
+          "polygon": [
+            [
+              0.22,
+              0.22
+            ],
+            [
+              4.45,
+              0.22
+            ],
+            [
+              4.45,
+              7.07
+            ],
+            [
+              1.37,
+              7.07
+            ],
+            [
+              1.37,
+              4.2
+            ],
+            [
+              0.22,
+              4.2
+            ]
+          ],
+          "bbox": [
+            0.22,
+            0.22,
+            4.23,
+            6.85
+          ],
+          "kind": "room",
+          "color": "#EB9432",
+          "assignable": true,
+          "area": 28.68
+        },
+        {
+          "id": "eg_ab",
+          "name": "Abstellraum",
+          "plan_label": "Ab.",
+          "polygon": [
+            [
+              0.22,
+              4.35
+            ],
+            [
+              1.27,
+              4.35
+            ],
+            [
+              1.27,
+              5.78
+            ],
+            [
+              0.22,
+              5.78
+            ]
+          ],
+          "bbox": [
+            0.22,
+            4.35,
+            1.05,
+            1.43
+          ],
+          "kind": "room",
+          "color": "#6B7A90",
+          "assignable": true,
+          "area": 1.5
+        },
+        {
+          "id": "eg_diele",
+          "name": "Diele",
+          "plan_label": "Diele",
+          "polygon": [
+            [
+              0.22,
+              5.88
+            ],
+            [
+              1.27,
+              5.88
+            ],
+            [
+              1.27,
+              7.31
+            ],
+            [
+              2.13,
+              7.31
+            ],
+            [
+              2.13,
+              8.92
+            ],
+            [
+              1.53,
+              8.92
+            ],
+            [
+              1.53,
+              10.84
+            ],
+            [
+              0.22,
+              10.84
+            ]
+          ],
+          "bbox": [
+            0.22,
+            5.88,
+            1.91,
+            4.96
+          ],
+          "kind": "room",
+          "color": "#4D9DE0",
+          "assignable": true,
+          "area": 6.57
+        },
+        {
+          "id": "eg_wc",
+          "name": "WC",
+          "plan_label": "WC",
+          "polygon": [
+            [
+              1.63,
+              9.02
+            ],
+            [
+              2.53,
+              9.02
+            ],
+            [
+              2.53,
+              10.84
+            ],
+            [
+              1.63,
+              10.84
+            ]
+          ],
+          "bbox": [
+            1.63,
+            9.02,
+            0.9,
+            1.82
+          ],
+          "kind": "room",
+          "color": "#3FD1C0",
+          "assignable": true,
+          "area": 1.6
+        },
+        {
+          "id": "eg_technik",
+          "name": "Hausanschlüsse",
+          "plan_label": "Hausanschlüsse",
+          "polygon": [
+            [
+              2.23,
+              7.31
+            ],
+            [
+              2.58,
+              7.31
+            ],
+            [
+              2.58,
+              8.92
+            ],
+            [
+              2.23,
+              8.92
+            ]
+          ],
+          "bbox": [
+            2.23,
+            7.31,
+            0.35,
+            1.61
+          ],
+          "kind": "tech",
+          "color": "#F2C14E",
+          "assignable": false
+        },
+        {
+          "id": "eg_kuche",
+          "name": "Küche",
+          "plan_label": "Küche",
+          "polygon": [
+            [
+              2.68,
+              7.31
+            ],
+            [
+              4.45,
+              7.31
+            ],
+            [
+              4.45,
+              10.84
+            ],
+            [
+              2.68,
+              10.84
+            ]
+          ],
+          "bbox": [
+            2.68,
+            7.31,
+            1.77,
+            3.53
+          ],
+          "kind": "room",
+          "color": "#F2C14E",
+          "assignable": true,
+          "area": 7.15
+        }
+      ],
+      "doors": [
+        {
+          "id": "d_eg_eingang",
+          "rooms": [
+            "eg_diele",
+            "outside"
+          ],
+          "a": [
+            0.4,
+            10.95
+          ],
+          "b": [
+            1.4,
+            10.95
+          ],
+          "width": 1.0,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "entrance"
+        },
+        {
+          "id": "d_eg_wohnen",
+          "rooms": [
+            "eg_wohnen",
+            "eg_diele"
+          ],
+          "a": [
+            1.38,
+            7.19
+          ],
+          "b": [
+            2.12,
+            7.19
+          ],
+          "width": 0.74,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "interior"
+        },
+        {
+          "id": "d_eg_wc",
+          "rooms": [
+            "eg_wc",
+            "eg_diele"
+          ],
+          "a": [
+            1.58,
+            9.75
+          ],
+          "b": [
+            1.58,
+            10.45
+          ],
+          "width": 0.7,
+          "hinge": "b",
+          "swing": "out",
+          "kind": "interior"
+        }
+      ],
+      "windows": [
+        {
+          "id": "w_eg_wohnen_top",
+          "room": "eg_wohnen",
+          "a": [
+            1.05,
+            0.11
+          ],
+          "b": [
+            3.95,
+            0.11
+          ],
+          "sill": 0.0,
+          "height": 2.2
+        },
+        {
+          "id": "w_eg_wohnen_right",
+          "room": "eg_wohnen",
+          "a": [
+            4.56,
+            4.6
+          ],
+          "b": [
+            4.56,
+            5.98
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        },
+        {
+          "id": "w_eg_wc_bottom",
+          "room": "eg_wc",
+          "a": [
+            1.8,
+            10.95
+          ],
+          "b": [
+            2.34,
+            10.95
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        },
+        {
+          "id": "w_eg_kuche_bottom",
+          "room": "eg_kuche",
+          "a": [
+            2.9,
+            10.95
+          ],
+          "b": [
+            3.95,
+            10.95
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        }
+      ],
+      "stairs": [
+        {
+          "id": "s_eg",
+          "room": "eg_diele",
+          "polygon": [
+            [
+              0.26,
+              5.92
+            ],
+            [
+              1.23,
+              5.92
+            ],
+            [
+              1.23,
+              7.62
+            ],
+            [
+              0.26,
+              7.62
+            ]
+          ],
+          "steps": 10,
+          "direction": "up",
+          "treads": [
+            [
+              [
+                0.28,
+                7.45
+              ],
+              [
+                1.21,
+                7.45
+              ]
+            ],
+            [
+              [
+                0.28,
+                7.28
+              ],
+              [
+                1.21,
+                7.28
+              ]
+            ],
+            [
+              [
+                0.28,
+                7.11
+              ],
+              [
+                1.21,
+                7.11
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.94
+              ],
+              [
+                1.21,
+                6.94
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.77
+              ],
+              [
+                1.21,
+                6.77
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.6
+              ],
+              [
+                1.21,
+                6.6
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.43
+              ],
+              [
+                1.21,
+                6.43
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.26
+              ],
+              [
+                1.21,
+                6.26
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.09
+              ],
+              [
+                1.21,
+                6.09
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "og",
+      "name": "Obergeschoss",
+      "short": "OG",
+      "wall_height": 2.6,
+      "trace": {
+        "image": "data/floorplans_src/og_plan_bw.jpg",
+        "px_per_m": 178.6,
+        "notes": "Vermessen aus og_plan_bw.jpg & og.jpg (Rohbaumaße 4,67 / 3,075 / 0,15 / 2,93 / 0,15 / 1,67 / 0,10 / 2,55 sowie 2,17 / 0,10 / 2,40). Lichte Gesamttiefe exakt 10,625 m (identisch zum EG). Im Hwr ist der rechte Schacht/Installationsvorsprung (~0,55 × 0,60 m) aus dem Plan als Aussparung im Polygon erfasst. Flur-Polygon liegt +13,7 % über der Wohnflächentabelle (7,52 m²), da die Broschüre die Treppenöffnung nach WoFlV abzieht, das Polygon aber die Treppe s_og einschließt. 4 Innentüren (Eltern, Bad, Hwr, Kinder) und 3 Außenfenster exakt nach Schwenkbögen/Öffnungen im Plan."
+      },
+      "outline": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4.67,
+          0.0
+        ],
+        [
+          4.67,
+          11.06
+        ],
+        [
+          0.0,
+          11.06
+        ]
+      ],
+      "rooms": [
+        {
+          "id": "og_eltern",
+          "name": "Elternschlafzimmer",
+          "plan_label": "Eltern",
+          "polygon": [
+            [
+              0.22,
+              0.22
+            ],
+            [
+              4.45,
+              0.22
+            ],
+            [
+              4.45,
+              3.29
+            ],
+            [
+              0.22,
+              3.29
+            ]
+          ],
+          "bbox": [
+            0.22,
+            0.22,
+            4.23,
+            3.07
+          ],
+          "kind": "room",
+          "color": "#9B7EDE",
+          "assignable": true,
+          "area": 14.36
+        },
+        {
+          "id": "og_flur",
+          "name": "Flur OG",
+          "plan_label": "Flur",
+          "polygon": [
+            [
+              0.22,
+              3.44
+            ],
+            [
+              2.02,
+              3.44
+            ],
+            [
+              2.02,
+              8.19
+            ],
+            [
+              0.22,
+              8.19
+            ]
+          ],
+          "bbox": [
+            0.22,
+            3.44,
+            1.8,
+            4.75
+          ],
+          "kind": "room",
+          "color": "#6B7A90",
+          "assignable": true,
+          "area": 7.52
+        },
+        {
+          "id": "og_bad",
+          "name": "Badezimmer",
+          "plan_label": "Bad",
+          "polygon": [
+            [
+              2.12,
+              3.44
+            ],
+            [
+              4.45,
+              3.44
+            ],
+            [
+              4.45,
+              6.37
+            ],
+            [
+              2.12,
+              6.37
+            ]
+          ],
+          "bbox": [
+            2.12,
+            3.44,
+            2.33,
+            2.93
+          ],
+          "kind": "room",
+          "color": "#3FD1C0",
+          "assignable": true,
+          "area": 7.03
+        },
+        {
+          "id": "og_hwr",
+          "name": "Hauswirtschaftsraum",
+          "plan_label": "Hwr",
+          "polygon": [
+            [
+              2.12,
+              6.52
+            ],
+            [
+              4.45,
+              6.52
+            ],
+            [
+              4.45,
+              7.07
+            ],
+            [
+              3.9,
+              7.07
+            ],
+            [
+              3.9,
+              7.67
+            ],
+            [
+              4.45,
+              7.67
+            ],
+            [
+              4.45,
+              8.19
+            ],
+            [
+              2.12,
+              8.19
+            ]
+          ],
+          "bbox": [
+            2.12,
+            6.52,
+            2.33,
+            1.67
+          ],
+          "kind": "room",
+          "color": "#F2C14E",
+          "assignable": true,
+          "area": 3.7
+        },
+        {
+          "id": "og_kind",
+          "name": "Kinderzimmer",
+          "plan_label": "Kinder",
+          "polygon": [
+            [
+              0.22,
+              8.29
+            ],
+            [
+              4.45,
+              8.29
+            ],
+            [
+              4.45,
+              10.84
+            ],
+            [
+              0.22,
+              10.84
+            ]
+          ],
+          "bbox": [
+            0.22,
+            8.29,
+            4.23,
+            2.55
+          ],
+          "kind": "room",
+          "color": "#4D9DE0",
+          "assignable": true,
+          "area": 11.91
+        }
+      ],
+      "doors": [
+        {
+          "id": "d_og_eltern",
+          "rooms": [
+            "og_eltern",
+            "og_flur"
+          ],
+          "a": [
+            0.95,
+            3.365
+          ],
+          "b": [
+            1.75,
+            3.365
+          ],
+          "width": 0.8,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "interior"
+        },
+        {
+          "id": "d_og_bad",
+          "rooms": [
+            "og_bad",
+            "og_flur"
+          ],
+          "a": [
+            2.07,
+            4.15
+          ],
+          "b": [
+            2.07,
+            4.95
+          ],
+          "width": 0.8,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "interior"
+        },
+        {
+          "id": "d_og_hwr",
+          "rooms": [
+            "og_hwr",
+            "og_flur"
+          ],
+          "a": [
+            2.07,
+            6.62
+          ],
+          "b": [
+            2.07,
+            7.42
+          ],
+          "width": 0.8,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "interior"
+        },
+        {
+          "id": "d_og_kind",
+          "rooms": [
+            "og_kind",
+            "og_flur"
+          ],
+          "a": [
+            1.05,
+            8.24
+          ],
+          "b": [
+            1.85,
+            8.24
+          ],
+          "width": 0.8,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "interior"
+        }
+      ],
+      "windows": [
+        {
+          "id": "w_og_eltern_top",
+          "room": "og_eltern",
+          "a": [
+            1.82,
+            0.11
+          ],
+          "b": [
+            3.88,
+            0.11
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        },
+        {
+          "id": "w_og_bad_right",
+          "room": "og_bad",
+          "a": [
+            4.56,
+            4.36
+          ],
+          "b": [
+            4.56,
+            5.73
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        },
+        {
+          "id": "w_og_kind_bottom",
+          "room": "og_kind",
+          "a": [
+            1.85,
+            10.95
+          ],
+          "b": [
+            3.35,
+            10.95
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        }
+      ],
+      "stairs": [
+        {
+          "id": "s_og",
+          "room": "og_flur",
+          "polygon": [
+            [
+              0.26,
+              4.21
+            ],
+            [
+              1.16,
+              4.21
+            ],
+            [
+              1.16,
+              7.05
+            ],
+            [
+              0.26,
+              7.05
+            ]
+          ],
+          "steps": 15,
+          "direction": "up",
+          "treads": [
+            [
+              [
+                0.28,
+                6.861
+              ],
+              [
+                1.14,
+                6.861
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.671
+              ],
+              [
+                1.14,
+                6.671
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.482
+              ],
+              [
+                1.14,
+                6.482
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.293
+              ],
+              [
+                1.14,
+                6.293
+              ]
+            ],
+            [
+              [
+                0.28,
+                6.103
+              ],
+              [
+                1.14,
+                6.103
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.914
+              ],
+              [
+                1.14,
+                5.914
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.725
+              ],
+              [
+                1.14,
+                5.725
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.535
+              ],
+              [
+                1.14,
+                5.535
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.346
+              ],
+              [
+                1.14,
+                5.346
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.157
+              ],
+              [
+                1.14,
+                5.157
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.967
+              ],
+              [
+                1.14,
+                4.967
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.778
+              ],
+              [
+                1.14,
+                4.778
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.589
+              ],
+              [
+                1.14,
+                4.589
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.399
+              ],
+              [
+                1.14,
+                4.399
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dg",
+      "name": "Dachgeschoss",
+      "short": "DG",
+      "wall_height": 2.4,
+      "trace": {
+        "image": "data/floorplans_src/dg_plan_bw.jpg",
+        "px_per_m": 192.5,
+        "notes": "Vermessen aus dg_plan_bw.jpg & dg.jpg (Rohbaumaße 4,67 / 3,955 / 0,15 sowie 2,17 / 0,10 / 2,40). Außenkontur endet bei y=10,07 m an der gedämmten Kniestockwand (der rote, unbeheizte Dachstreifen unten entfällt); Dachterrasse oben (11,94 m², 1/2 = 5,97 m² angerechnet) liegt innerhalb outline. Anders als in Schema 1 zeigt der Plan den Kellerersatzraum (2,40 m) auf der RECHTEN Seite mit HZG/SP an der rechten Außenwand (als dg_technik ausgeklinkt) und den linken 2,17-m-Bereich als offenen L-Fortsatz des Studios (offener Durchgang ohne Türblatt zwischen Ständerwand und Kellerwand). Die 2-teilige Terrassenöffnung (~1,55 m) in der Außenwand zwischen Studio und Dachterrasse ist als Terrassentür d_dg_terrasse (0,90 m) + bodentiefe Verglasung w_dg_studio_terrace (0,65 m) abgebildet."
+      },
+      "outline": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4.67,
+          0.0
+        ],
+        [
+          4.67,
+          10.07
+        ],
+        [
+          0.0,
+          10.07
+        ]
+      ],
+      "rooms": [
+        {
+          "id": "dg_terrasse",
+          "name": "Dachterrasse",
+          "plan_label": "Dachterrasse",
+          "polygon": [
+            [
+              0.22,
+              0.22
+            ],
+            [
+              4.45,
+              0.22
+            ],
+            [
+              4.45,
+              2.78
+            ],
+            [
+              0.22,
+              2.78
+            ]
+          ],
+          "bbox": [
+            0.22,
+            0.22,
+            4.23,
+            2.56
+          ],
+          "kind": "outdoor",
+          "color": "#EB9432",
+          "assignable": true,
+          "area": 11.94,
+          "area_note": "5,97 m² (1/2 angerechnet)"
+        },
+        {
+          "id": "dg_studio",
+          "name": "Dachstudio",
+          "plan_label": "Studio",
+          "polygon": [
+            [
+              0.22,
+              3.02
+            ],
+            [
+              4.45,
+              3.02
+            ],
+            [
+              4.45,
+              6.98
+            ],
+            [
+              2.12,
+              6.98
+            ],
+            [
+              2.12,
+              9.85
+            ],
+            [
+              0.22,
+              9.85
+            ],
+            [
+              0.22,
+              7.13
+            ],
+            [
+              1.28,
+              7.13
+            ],
+            [
+              1.28,
+              6.98
+            ],
+            [
+              0.22,
+              6.98
+            ]
+          ],
+          "bbox": [
+            0.22,
+            3.02,
+            4.23,
+            6.83
+          ],
+          "kind": "room",
+          "color": "#4D9DE0",
+          "assignable": true,
+          "area": 20.68
+        },
+        {
+          "id": "dg_keller",
+          "name": "Kellerersatzraum",
+          "plan_label": "Kellerersatzraum",
+          "polygon": [
+            [
+              2.22,
+              7.13
+            ],
+            [
+              3.85,
+              7.13
+            ],
+            [
+              3.85,
+              8.76
+            ],
+            [
+              4.45,
+              8.76
+            ],
+            [
+              4.45,
+              9.85
+            ],
+            [
+              2.22,
+              9.85
+            ]
+          ],
+          "bbox": [
+            2.22,
+            7.13,
+            2.23,
+            2.72
+          ],
+          "kind": "room",
+          "color": "#6B7A90",
+          "assignable": true,
+          "area": 5.73
+        },
+        {
+          "id": "dg_technik",
+          "name": "Heizgerät / Speicher",
+          "plan_label": "HZG · SP",
+          "polygon": [
+            [
+              3.93,
+              7.13
+            ],
+            [
+              4.45,
+              7.13
+            ],
+            [
+              4.45,
+              8.68
+            ],
+            [
+              3.93,
+              8.68
+            ]
+          ],
+          "bbox": [
+            3.93,
+            7.13,
+            0.52,
+            1.55
+          ],
+          "kind": "tech",
+          "color": "#F2C14E",
+          "assignable": true
+        }
+      ],
+      "doors": [
+        {
+          "id": "d_dg_terrasse",
+          "rooms": [
+            "dg_studio",
+            "dg_terrasse"
+          ],
+          "a": [
+            1.85,
+            2.9
+          ],
+          "b": [
+            2.75,
+            2.9
+          ],
+          "width": 0.9,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "terrace"
+        },
+        {
+          "id": "d_dg_keller",
+          "rooms": [
+            "dg_keller",
+            "dg_studio"
+          ],
+          "a": [
+            2.26,
+            7.055
+          ],
+          "b": [
+            3.06,
+            7.055
+          ],
+          "width": 0.8,
+          "hinge": "a",
+          "swing": "in",
+          "kind": "cellar"
+        }
+      ],
+      "windows": [
+        {
+          "id": "w_dg_studio_terrace",
+          "room": "dg_studio",
+          "a": [
+            2.75,
+            2.9
+          ],
+          "b": [
+            3.4,
+            2.9
+          ],
+          "sill": 0.0,
+          "height": 2.2
+        },
+        {
+          "id": "w_dg_studio_right",
+          "room": "dg_studio",
+          "a": [
+            4.56,
+            4.5
+          ],
+          "b": [
+            4.56,
+            5.9
+          ],
+          "sill": 0.9,
+          "height": 1.3
+        }
+      ],
+      "stairs": [
+        {
+          "id": "s_dg",
+          "room": "dg_studio",
+          "polygon": [
+            [
+              0.26,
+              3.95
+            ],
+            [
+              1.16,
+              3.95
+            ],
+            [
+              1.16,
+              5.35
+            ],
+            [
+              0.26,
+              5.35
+            ]
+          ],
+          "steps": 8,
+          "direction": "down",
+          "treads": [
+            [
+              [
+                0.28,
+                4.125
+              ],
+              [
+                1.14,
+                4.125
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.3
+              ],
+              [
+                1.14,
+                4.3
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.475
+              ],
+              [
+                1.14,
+                4.475
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.65
+              ],
+              [
+                1.14,
+                4.65
+              ]
+            ],
+            [
+              [
+                0.28,
+                4.825
+              ],
+              [
+                1.14,
+                4.825
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.0
+              ],
+              [
+                1.14,
+                5.0
+              ]
+            ],
+            [
+              [
+                0.28,
+                5.175
+              ],
+              [
+                1.14,
+                5.175
+              ]
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

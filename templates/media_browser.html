@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="google" content="notranslate">
+<title>LCARS PRIVAT-MEDIEN</title>
+<style>
+:root{
+  --bg:#0b0f16; --panel:#131b26; --line:#26364a; --fg:#e8f0f7; --dim:#8ba3bb;
+  --accent:#4dd0e1; --gold:#ffb74d; --red:#ff5252; --green:#44dd88;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.35 system-ui,sans-serif;padding:14px 18px}
+h1{font-size:1.05rem;margin:0 0 10px;color:var(--accent);letter-spacing:.08em}
+button,input{font:inherit}
+.btn{background:#1d2a38;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:6px 10px;cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.gold{border-color:var(--gold);color:var(--gold)}
+.btn.on{background:#3a2b0c;border-color:var(--gold);color:var(--gold)}
+.btn:disabled{opacity:.52;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+td,.sz,.meta{font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+input[type=text]{background:#0d141d;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:6px 8px}
+.meta{color:var(--dim);font-size:.78rem}
+#note{background:#1b1207;border:1px solid var(--gold);border-radius:5px;padding:6px 9px;color:var(--gold);font-size:.78rem;margin-bottom:10px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;max-height:66vh;overflow:auto;padding-right:4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;overflow:hidden;display:flex;flex-direction:column}
+.card.flagged{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.thumb{height:118px;background:#080c12;display:flex;align-items:center;justify-content:center;cursor:zoom-in;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb .vidsym{font-size:2.2rem;color:var(--dim)}
+.info{padding:6px 8px;display:flex;flex-direction:column;gap:5px}
+.nm{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sz{font-size:.7rem;color:var(--dim);font-family:ui-monospace,monospace}
+.card .btn{padding:4px 6px;font-size:.72rem}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+th{background:#101720;color:var(--dim);text-align:left;font-size:.74rem;padding:6px 8px}
+td{padding:5px 8px;border-top:1px solid #1c2735;font-size:.78rem;word-break:break-all}
+#status{font-size:.78rem;color:var(--dim);min-height:1.2em;margin-top:8px}
+#status.ok{color:var(--green)} #status.err{color:var(--red)}
+.modal{display:none;position:fixed;inset:0;background:rgba(4,7,11,.94);z-index:50;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:24px}
+.modal.show{display:flex}
+.modal img{max-width:94vw;max-height:82vh;object-fit:contain;border:1px solid var(--line)}
+.modal video{max-width:94vw;max-height:78vh}
+.modal .bar{background:var(--panel);padding:8px;border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<h1>▣ LCARS PRIVAT-MEDIEN // NUR FLAGGEN, NICHT LÖSCHEN</h1>
+<div id="note">⚠ Ein Klick auf <b>FLAGGEN</b> merkt die Datei nur für die spätere Löschung vor. Es wird <b>nichts gelöscht</b>.</div>
+<div class="bar">
+  <button class="btn" id="tPhotos">FOTOS</button>
+  <button class="btn" id="tVideos">GOPRO / VIDEOS</button>
+  <button class="btn gold" id="tFlags">MARKIERT <span id="flagCount">0</span></button>
+  <input type="text" id="search" placeholder="Pfad durchsuchen…" style="width:230px">
+  <span class="meta" id="info"></span>
+</div>
+<div id="grid"></div>
+<div id="flagsView" style="display:none"></div>
+<div class="bar" style="margin-top:8px">
+  <button class="btn" id="prev">◀ VORHERIGE</button>
+  <button class="btn" id="next">NÄCHSTE ▶</button>
+  <span class="meta" id="page"></span>
+</div>
+<div id="status"></div>
+
+<div class="modal" id="modal">
+  <div class="bar"><span class="meta" id="modalName"></span><button class="btn" id="modalClose">✕ SCHLIESSEN</button></div>
+  <div id="modalBody"></div>
+</div>
+
+<script>
+const LIMIT = 24;
+let view = 'photos', offset = 0, total = 0, items = [], statusTimer = null;
+
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function status(msg, kind=''){ const e=document.getElementById('status'); e.textContent=msg; e.className=kind; clearTimeout(statusTimer); statusTimer=setTimeout(()=>{e.textContent='';e.className='';},8000); }
+function gb(n){ if(!n&&n!==0) return '–'; if(n<1e9) return (n/1e6).toFixed(1)+' MB'; return (n/1e9).toFixed(2)+' GB'; }
+function thumb(p,w){ return '/api/media/thumb?path='+encodeURIComponent(p)+'&w='+w; }
+
+function setView(v){ view=v; offset=0; document.getElementById('search').value='';
+  ['tPhotos','tVideos','tFlags'].forEach(id=>document.getElementById(id).classList.remove('on'));
+  document.getElementById({photos:'tPhotos',videos:'tVideos',flags:'tFlags'}[v]).classList.add('on');
+  document.getElementById('grid').style.display=(v==='flags')?'none':'grid';
+  document.getElementById('flagsView').style.display=(v==='flags')?'block':'none';
+  load();
+}
+
+async function load(){
+  const search=encodeURIComponent(document.getElementById('search').value.trim());
+  if(view==='flags'){
+    const r=await fetch('/api/media/flags'); const d=await r.json();
+    renderFlags(d.flags||[]); document.getElementById('info').textContent=d.count+' markierte Dateien';
+    document.getElementById('page').textContent=''; return;
+  }
+  const r=await fetch(`/api/media/list?kind=${view}&offset=${offset}&limit=${LIMIT}&search=${search}`);
+  const d=await r.json();
+  items=d.items||[]; total=d.total||0;
+  document.getElementById('flagCount').textContent=d.flagged_total||0;
+  document.getElementById('info').textContent=total+' Dateien';
+  document.getElementById('page').textContent=`${total?offset+1:0}–${Math.min(offset+LIMIT,total)} von ${total}`;
+  document.getElementById('prev').disabled=offset===0;
+  document.getElementById('next').disabled=offset+LIMIT>=total;
+  renderGrid();
+}
+
+function renderGrid(){
+  const g=document.getElementById('grid'); g.innerHTML='';
+  items.forEach(x=>{
+    const c=document.createElement('div'); c.className='card'+(x.flagged?' flagged':'');
+    const t=document.createElement('div'); t.className='thumb'; t.title=x.path;
+    const img=document.createElement('img'); img.loading='lazy'; img.src=thumb(x.path,320);
+    img.onerror=()=>{ t.innerHTML='<span class="vidsym">▣</span>'; };
+    t.appendChild(img); t.onclick=()=>openModal(x); c.appendChild(t);
+    const i=document.createElement('div'); i.className='info';
+    const n=document.createElement('div'); n.className='nm'; n.textContent=x.name; n.title=x.path; i.appendChild(n);
+    const s=document.createElement('div'); s.className='sz'; s.textContent=gb(x.size)+(view==='videos'?' · VIDEO':' · FOTO'); i.appendChild(s);
+    const b=document.createElement('button'); b.className='btn'+(x.flagged?' on':' gold');
+    b.textContent=x.flagged?'⚑ MARKIERT':'⚐ FLAGGEN';
+    b.onclick=async()=>{ await setFlag(x,!x.flagged); };
+    i.appendChild(b); c.appendChild(i); g.appendChild(c);
+  });
+}
+
+function renderFlags(flags){
+  const box=document.getElementById('flagsView'); box.innerHTML='';
+  if(!flags.length){ box.innerHTML='<div class="meta">Noch nichts markiert.</div>'; return; }
+  const t=document.createElement('table'); t.innerHTML='<thead><tr><th>TYP</th><th>DATEI</th><th>GRÖSSE</th><th>ZEIT</th><th></th></tr></thead>';
+  const tb=document.createElement('tbody');
+  flags.forEach(f=>{
+    const tr=document.createElement('tr');
+    const cells=[f.kind==='video'?'VIDEO':'FOTO',f.path,gb(f.size),f.flagged_at];
+    cells.forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td);});
+    const td=document.createElement('td'); const b=document.createElement('button'); b.className='btn';
+    b.textContent='FLAG ENTFERNEN';
+    b.onclick=async()=>{ const r=await fetch('/api/media/flag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:f.path,flagged:false})}); const d=await r.json(); status('Flag entfernt ('+d.total+' gesamt)','ok'); load(); };
+    td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+  });
+  t.appendChild(tb); box.appendChild(t);
+}
+
+async function setFlag(x, flagged){
+  const r=await fetch('/api/media/flag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:x.path,flagged:flagged,note:''})});
+  const d=await r.json();
+  if(d.error){ status('FEHLER: '+d.error,'err'); return; }
+  x.flagged=flagged; document.getElementById('flagCount').textContent=d.total;
+  status(flagged?'⚑ Vorgemerkt für Löschung':'Flag entfernt','ok');
+  renderGrid();
+}
+
+function openModal(x){
+  document.getElementById('modalName').textContent=x.name+' · '+gb(x.size)+' · '+x.path;
+  const b=document.getElementById('modalBody'); b.innerHTML='';
+  if(view==='videos'||x.path.toLowerCase().match(/\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/)){
+    const v=document.createElement('video'); v.controls=true; v.src='/api/media/play?path='+encodeURIComponent(x.path); b.appendChild(v);
+  } else {
+    const im=document.createElement('img'); im.src=thumb(x.path,1400); b.appendChild(im);
+  }
+  document.getElementById('modal').classList.add('show');
+}
+function closeModal(){ document.getElementById('modal').classList.remove('show'); document.getElementById('modalBody').innerHTML=''; }
+
+document.getElementById('tPhotos').onclick=()=>setView('photos');
+document.getElementById('tVideos').onclick=()=>setView('videos');
+document.getElementById('tFlags').onclick=()=>setView('flags');
+document.getElementById('search').oninput=()=>{offset=0;load();};
+document.getElementById('prev').onclick=()=>{offset=Math.max(0,offset-LIMIT);load();};
+document.getElementById('next').onclick=()=>{offset+=LIMIT;load();};
+document.getElementById('modalClose').onclick=closeModal;
+document.getElementById('modal').onclick=(e)=>{if(e.target.id==='modal')closeModal();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+
+setView('photos');
+</script>
+</body>
+</html>

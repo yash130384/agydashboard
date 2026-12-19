@@ -111,7 +111,7 @@ class TestDevteamEndpoints(unittest.TestCase):
         """Test error when user is not authorized."""
         mock_auth.return_value = False
         
-        with self.app_module.app.app_context():
+        with self.app_module.app.test_request_context():
             # Call the function
             result = self.app_module.api_devteam_report_issue()
             

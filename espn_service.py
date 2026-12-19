@@ -41,6 +41,12 @@ class EspnFantasyClient:
         16: 'D/ST'
     }
 
+    # ESPN Free-Agent-Add/Drop: Slot 0 = Reserve (Drop), -1 = nicht im Kader (Add)
+    FA_DROP_SLOT_ID = 0
+    FA_ADD_SLOT_ID = -1
+    WAIVER_MIN_GAIN = 2.0     # Mindest-Projektionsgewinn eines Bank-Tauschs (Punkte)
+    WAIVER_MAX_PROPOSALS = 3  # max. Vorschläge pro Scan
+
     PRO_TEAMS = {
         0: 'FA', 1: 'ATL', 2: 'BUF', 3: 'CHI', 4: 'CIN', 5: 'CLE', 6: 'DAL', 7: 'DEN',
         8: 'DET', 9: 'GB', 10: 'TEN', 11: 'IND', 12: 'KC', 13: 'LV', 14: 'LAR',
@@ -93,7 +99,11 @@ class EspnFantasyClient:
         self._cache_timestamp = 0
         self._cache_ttl = 30  # 30 Sekunden Cache für optimale Live-Aktualität
         self._tracker_lock = threading.Lock()
-        self._mode_lock = threading.Lock()
+        # RLock: get_interval_hours() haelt den Lock und ruft get_ai_interval(),
+        # das denselben Lock erneut anfordert - mit einem einfachen Lock
+        # haengt sich der ganze Prozess selbst auf (ponytail: teuer als RLock,
+        # aber prozessweit; alternativ Config-Caching ohne Lock).
+        self._mode_lock = threading.RLock()
         self._proposals_lock = threading.Lock()
         self._decision_lock = threading.Lock()
         self._poller_thread = None
@@ -122,6 +132,8 @@ class EspnFantasyClient:
         self._last_ai_reason = ""
         self._last_raw_roster_entries = []
         self._last_scoring_period_id = 1
+        self._fa_pool_cache = None
+        self._fa_pool_cache_ts = 0
 
     def _load_tracker(self):
         with self._tracker_lock:
@@ -803,15 +815,7 @@ class EspnFantasyClient:
         current_week = data.get("status", {}).get("currentMatchupPeriod", 1)
 
         teams_raw = {t["id"]: t for t in data.get("teams", [])}
-
-        def get_team_name(t_obj):
-            if not t_obj:
-                return "Unknown Team"
-            loc = (t_obj.get("location") or "").strip()
-            nick = (t_obj.get("nickname") or "").strip()
-            if loc or nick:
-                return f"{loc} {nick}".strip()
-            return t_obj.get("name", f"Team {t_obj.get('id', '?')}")
+        get_team_name = self._get_team_name
 
         my_team_raw = teams_raw.get(my_team_id, {})
         my_team_name = get_team_name(my_team_raw)
@@ -903,6 +907,14 @@ class EspnFantasyClient:
                 my_rank = idx
                 break
 
+        # Matchup History Resolution
+        matchup_history = self._parse_matchup_history(
+            data.get("schedule", []),
+            teams_raw,
+            current_week,
+            my_team_id
+        )
+
         res = {
             "status": "ok",
             "league_name": league_name,
@@ -922,6 +934,7 @@ class EspnFantasyClient:
             "my_rank": my_rank,
             "total_teams": len(teams_raw),
             "matchup": matchup_info,
+            "matchup_history": matchup_history,
             "roster": my_roster,
             "opponent_roster": opponent_roster,
             "standings": standings,
@@ -932,6 +945,110 @@ class EspnFantasyClient:
         self._cached_data = res
         self._cache_timestamp = now
         return res
+
+    @staticmethod
+    def _get_team_name(t_obj):
+        if not t_obj:
+            return "Unknown Team"
+        loc = (t_obj.get("location") or "").strip()
+        nick = (t_obj.get("nickname") or "").strip()
+        if loc or nick:
+            return f"{loc} {nick}".strip()
+        return t_obj.get("name", f"Team {t_obj.get('id', '?')}")
+
+    def _parse_matchup_history(self, schedule, teams_raw, current_week, my_team_id):
+        """
+        Parses schedule array from ESPN Fantasy API into structured matchup history.
+        Includes past completed weeks (< current_week), current week, and upcoming weeks (> current_week).
+        """
+        history = []
+        if not schedule:
+            return history
+
+        for m in schedule:
+            away = m.get("away") or {}
+            home = m.get("home") or {}
+            away_id = away.get("teamId")
+            home_id = home.get("teamId")
+
+            if away_id != my_team_id and home_id != my_team_id:
+                continue
+
+            is_home = (home_id == my_team_id)
+            me_side = home if is_home else away
+            opp_side = away if is_home else home
+            opp_id = opp_side.get("teamId")
+
+            opp_raw = teams_raw.get(opp_id, {}) if teams_raw else {}
+            opp_name = self._get_team_name(opp_raw)
+
+            week = m.get("matchupPeriodId", 1)
+
+            def _get_pts(side, w):
+                if not side:
+                    return None
+                pts = side.get("totalPoints")
+                if pts is None:
+                    pts = side.get("totalPointsLive")
+                if pts is None:
+                    pts = side.get("pointsByScoringPeriod", {}).get(str(w))
+                if pts is not None:
+                    try:
+                        return round(float(pts), 2)
+                    except (ValueError, TypeError):
+                        return None
+                return None
+
+            winner = m.get("winner")
+            is_completed = (week < current_week) or (winner in ("HOME", "AWAY", "TIE"))
+
+            if is_completed:
+                my_score = _get_pts(me_side, week)
+                if my_score is None:
+                    my_score = 0.0
+                opp_score = _get_pts(opp_side, week)
+                if opp_score is None:
+                    opp_score = 0.0
+
+                if my_score > opp_score:
+                    result = "WIN"
+                elif my_score < opp_score:
+                    result = "LOSS"
+                else:
+                    result = "TIE"
+            elif week > current_week:
+                my_score = None
+                opp_score = None
+                result = "UPCOMING"
+            else:
+                # week == current_week
+                my_pts = _get_pts(me_side, week)
+                opp_pts = _get_pts(opp_side, week)
+                if my_pts is not None and opp_pts is not None and (my_pts > 0 or opp_pts > 0):
+                    my_score = my_pts
+                    opp_score = opp_pts
+                    result = "LIVE"
+                else:
+                    my_score = None
+                    opp_score = None
+                    result = "UPCOMING"
+
+            history.append({
+                "week": week,
+                "opponent_id": opp_id,
+                "opponent_name": opp_name,
+                "my_score": my_score,
+                "opp_score": opp_score,
+                "result": result,
+                "is_home": is_home
+            })
+
+        history.sort(key=lambda x: x["week"])
+        return history
+
+    def get_matchup_history(self, force=False):
+        data = self.fetch(force=force)
+        return data.get("matchup_history", [])
 
     def _parse_roster(self, entries, current_week):
         tracker = self._load_tracker()
@@ -1097,15 +1214,24 @@ class EspnFantasyClient:
 
         return score_info
 
-    def validate_roster_move(self, items, raw_entries=None):
+    def validate_roster_move(self, items, raw_entries=None, scoring_period_id=None):
         """
-        Prüft einen vorgeschlagenen Move gegen ESPN Roster Safeguards:
-        1. Ist der Spieler gelockt (lineupLocked == True)?
-        2. Entspricht der Ziel-Slot (toLineupSlotId) den eligibleSlots des Spielers?
-        3. IR-Regel: Nur verletzte Spieler (OUT, INJURY_RESERVE) dürfen auf Slot 21.
+        Validiert Roster-Transaktionen vor der Ausführung:
+        1. scoringPeriodId Bereich prüfen (falls übergeben).
+        2. Ist der Spieler gelockt (lineupLocked == True)?
+        3. Entspricht der Ziel-Slot (toLineupSlotId) den eligibleSlots des Spielers?
+        4. IR-Regel: Nur verletzte Spieler (OUT, INJURY_RESERVE) dürfen auf Slot 21.
         """
         if not items or not isinstance(items, list):
             return {"valid": False, "error": "Keine Transaktions-Items übergeben."}
+
+        if scoring_period_id is not None:
+            try:
+                sp_int = int(scoring_period_id)
+                if sp_int < 1 or sp_int > 25:
+                    return {"valid": False, "error": f"Ungültige scoringPeriodId: {scoring_period_id} (Bereich 1-25 erwartet)"}
+            except (ValueError, TypeError):
+                return {"valid": False, "error": f"Ungültige scoringPeriodId: {scoring_period_id}"}
 
         entries = raw_entries or self._last_raw_roster_entries
         if not entries:
@@ -1136,6 +1262,16 @@ class EspnFantasyClient:
             eligible_slots = p_obj.get("eligibleSlots", [])
             inj = p_obj.get("injuryStatus", "ACTIVE")
             to_slot = item.get("toLineupSlotId")
+            if to_slot is None and item.get("toSlotId") is not None:
+                to_slot = item.get("toSlotId")
+                item["toLineupSlotId"] = to_slot
+            curr_slot = entry.get("lineupSlotId")
+
+            # Auto-fill fromLineupSlotId and type if omitted
+            if item.get("fromLineupSlotId") is None and curr_slot is not None:
+                item["fromLineupSlotId"] = curr_slot
+            if not item.get("type"):
+                item["type"] = "LINEUP"
 
             # 1. Lock Check
             if is_locked:
@@ -1145,32 +1281,35 @@ class EspnFantasyClient:
                 }
 
             # 2. Slot Eligibility Check
-            if to_slot is not None:
-                try:
-                    to_slot = int(to_slot)
-                except (ValueError, TypeError):
-                    return {"valid": False, "error": f"Ungültiger toLineupSlotId: {to_slot}"}
+            if to_slot is None:
+                return {"valid": False, "error": f"toLineupSlotId fehlt für Spieler '{p_name}'."}
 
-                if eligible_slots and to_slot not in eligible_slots:
-                    slot_name = self.SLOT_MAP.get(to_slot, f"Slot {to_slot}")
-                    return {
-                        "valid": False,
-                        "error": f"Slot '{slot_name}' ({to_slot}) ist für '{p_name}' unzulässig (Eligible: {eligible_slots})."
-                    }
+            try:
+                to_slot = int(to_slot)
+            except (ValueError, TypeError):
+                return {"valid": False, "error": f"Ungültiger toLineupSlotId: {to_slot}"}
 
-                # 3. IR Slot Check (Slot 21)
-                if to_slot == 21 and inj not in ("OUT", "INJURY_RESERVE"):
-                    return {
-                        "valid": False,
-                        "error": f"'{p_name}' hat Status '{inj}'. Nur Spieler mit OUT oder INJURY_RESERVE dürfen auf den IR-Slot (21)."
-                    }
+            if eligible_slots and to_slot not in eligible_slots and to_slot != 20: # 20 is Bench, always allowed
+                slot_name = self.SLOT_MAP.get(to_slot, f"Slot {to_slot}")
+                return {
+                    "valid": False,
+                    "error": f"Slot '{slot_name}' ({to_slot}) ist für '{p_name}' unzulässig (Eligible: {eligible_slots})."
+                }
+
+            # 3. IR Slot Check (Slot 21)
+            if to_slot == 21 and inj not in ("OUT", "INJURY_RESERVE"):
+                return {
+                    "valid": False,
+                    "error": f"'{p_name}' hat Status '{inj}'. Nur Spieler mit OUT oder INJURY_RESERVE dürfen auf den IR-Slot (21)."
+                }
 
         return {"valid": True, "error": None}
 
-    def execute_roster_transaction(self, items, scoring_period_id=None, execution_type="EXECUTE"):
+    def execute_roster_transaction(self, items, scoring_period_id=None, execution_type="EXECUTE", action=None):
         """
         Führt eine Roster-Transaktion (Start/Sit Swap) via ESPN lm-api-writes aus.
         execution_type kann 'EXECUTE' oder 'VALIDATE' (Dry Run) sein.
+        action == 'ADD_DROP' sendet den ESPN FREEAGENT-Transaktions-typ für Add/Drop.
         """
         cfg = self._load_config()
         league_id = cfg.get("league_id", 378649793)
@@ -1197,13 +1336,102 @@ class EspnFantasyClient:
         }
 
         sp_id = scoring_period_id or getattr(self, "_last_scoring_period_id", 1)
+        is_add_drop = str(action or "").upper() == "ADD_DROP" or (
+            action is None and items and (
+                any(str(i.get("type", "")).upper() in ("ADD", "DROP") for i in items)
+                or all(str(i.get("type", "")).upper() == "FREEAGENT" for i in items)
+            )
+        )
+        formatted_items = []
+        if is_add_drop:
+            try:
+                my_team_int = int(my_team_id)
+            except (ValueError, TypeError):
+                my_team_int = my_team_id
+
+            for it in items:
+                it_type = str(it.get("type", "")).upper()
+                from_slot = it.get("fromLineupSlotId")
+                if from_slot is not None:
+                    try:
+                        from_slot = int(from_slot)
+                    except (ValueError, TypeError):
+                        pass
+
+                try:
+                    pid = int(it.get("playerId"))
+                except (ValueError, TypeError):
+                    pid = it.get("playerId")
+
+                is_add = (
+                    it_type == "ADD"
+                    or (it_type != "DROP" and from_slot == -1)
+                    or it.get("fromTeamId") == 0
+                    or (it.get("toTeamId") == my_team_int and it.get("fromTeamId") != my_team_int)
+                )
+
+                if is_add:
+                    formatted_items.append({
+                        "playerId": pid,
+                        "type": "ADD",
+                        "fromTeamId": 0,
+                        "toTeamId": my_team_int,
+                        "fromLineupSlotId": -1,
+                        "toLineupSlotId": -1
+                    })
+                else:
+                    if from_slot is not None and from_slot != -1:
+                        drop_slot = from_slot
+                    else:
+                        drop_slot = 20
+                        for e in (getattr(self, "_last_raw_roster_entries", None) or []):
+                            p_id = e.get("playerPoolEntry", {}).get("player", {}).get("id")
+                            if p_id is not None and int(p_id) == pid:
+                                drop_slot = int(e.get("lineupSlotId", 20))
+                                break
+
+                    formatted_items.append({
+                        "playerId": pid,
+                        "type": "DROP",
+                        "fromTeamId": my_team_int,
+                        "toTeamId": 0,
+                        "fromLineupSlotId": int(drop_slot),
+                        "toLineupSlotId": -1
+                    })
+
+            # ESPN payload schema: ADD first, then DROP
+            formatted_items.sort(key=lambda x: 0 if x.get("type") == "ADD" else 1)
+        else:
+            for it in items:
+                it_copy = dict(it)
+                if not it_copy.get("type"):
+                    it_copy["type"] = "LINEUP"
+                if "playerId" in it_copy:
+                    try:
+                        it_copy["playerId"] = int(it_copy["playerId"])
+                    except (ValueError, TypeError):
+                        pass
+                if "toLineupSlotId" not in it_copy and "toSlotId" in it_copy:
+                    it_copy["toLineupSlotId"] = it_copy["toSlotId"]
+                if "toLineupSlotId" in it_copy:
+                    try:
+                        it_copy["toLineupSlotId"] = int(it_copy["toLineupSlotId"])
+                    except (ValueError, TypeError):
+                        pass
+                if "fromLineupSlotId" in it_copy and it_copy["fromLineupSlotId"] is not None:
+                    try:
+                        it_copy["fromLineupSlotId"] = int(it_copy["fromLineupSlotId"])
+                    except (ValueError, TypeError):
+                        pass
+                formatted_items.append(it_copy)
+
         payload = {
             "isLeagueManager": False,
             "teamId": my_team_id,
-            "type": "ROSTER",
+            "type": "FREEAGENT" if is_add_drop else "ROSTER",
             "scoringPeriodId": int(sp_id),
             "executionType": execution_type,
-            "items": items
+            "items": formatted_items
         }
 
         try:
@@ -1268,11 +1496,21 @@ class EspnFantasyClient:
         if not moves:
             return {"success": False, "error": "Vorschlag enthält keine Moves."}
 
-        validation = self.validate_roster_move(moves)
+        action = str(target.get("action") or "").upper()
+        is_add_drop = action == "ADD_DROP"
+        if is_add_drop:
+            validation = self.validate_add_drop(moves)
+        else:
+            validation = self.validate_roster_move(moves)
         if not validation["valid"]:
             return {"success": False, "error": f"Safeguard-Prüfung fehlgeschlagen: {validation['error']}"}
 
-        res = self.execute_roster_transaction(moves, scoring_period_id=target.get("week"), execution_type="EXECUTE")
+        res = self.execute_roster_transaction(
+            moves,
+            scoring_period_id=target.get("week"),
+            execution_type="EXECUTE",
+            action=action or None
+        )
         if res.get("success"):
             target["status"] = "applied"
             target["applied_at"] = int(time.time())
@@ -1284,6 +1522,466 @@ class EspnFantasyClient:
             return {"success": True, "message": "Vorschlag erfolgreich auf ESPN ausgeführt.", "data": res}
         else:
             return {"success": False, "error": f"ESPN Ausführung fehlgeschlagen: {res.get('error')}"}
+
+    FA_POOL_CACHE_TTL = 300  # Free-Agent-Pool liefert ~6 MB pro Abruf
+
+    def _extract_week_projection(self, player, scoring_period_id):
+        """ESPN-Projektion eines Spielers für die angegebene Woche (statSourceId 1 = projected)."""
+        for s in player.get("stats", []):
+            if s.get("scoringPeriodId") == scoring_period_id \
+                    and s.get("statSplitTypeId") == 1 and s.get("statSourceId") == 1:
+                try:
+                    return round(float(s.get("appliedTotal") or 0.0), 2)
+                except (ValueError, TypeError):
+                    return 0.0
+        # ponytail: ESPN liefert für viele Free Agents keine Wochenprojektion (nur Saison-Totals).
+        # Diese werden als 0.0 geführt und vom Scan bewusst nicht vorgeschlagen.
+        return 0.0
+
+    def fetch_free_agents(self, limit=50, force=False):
+        """
+        Holt den Free-Agent-Pool der Liga über die kona_player_info-View mit x-fantasy-filter.
+        ESPN akzeptiert für diesen Filter kein serverseitiges Limit (FILTER_LIMIT_MISSING_SORT),
+        daher wird der Pool einmal vollständig geladen, kurz gecacht und lokal gekürzt.
+        """
+        cfg = self._load_config()
+        league_id = cfg.get("league_id", 378649793)
+        season = cfg.get("season_year", 2026)
+        swid = cfg.get("swid", "")
+        espn_s2 = cfg.get("espn_s2", "")
+        if not swid or not espn_s2:
+            return {
+                "status": "error",
+                "free_agents": [],
+                "error": "Authentifizierungsdaten unvollständig: swid oder espn_s2 fehlt in config.json."
+            }
+
+        sp = getattr(self, "_last_scoring_period_id", 1)
+        now = time.time()
+        pool = None
+        if not force and getattr(self, "_fa_pool_cache", None) is not None \
+                and (now - getattr(self, "_fa_pool_cache_ts", 0)) < self.FA_POOL_CACHE_TTL:
+            pool = self._fa_pool_cache
+        else:
+            url = (
+                f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}"
+                f"/segments/0/leagues/{league_id}?view=kona_player_info"
+            )
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept": "application/json",
+                "Cookie": f"swid={swid}; espn_s2={espn_s2};",
+                "x-fantasy-filter": json.dumps({
+                    "players": {
+                        "filterType": "FREEAGENT",
+                        "filterSlotId": -1,
+                        "filterRosterForScoringPeriodId": sp,
+                        "filterRosterForMatchupPeriodId": sp
+                    }
+                }),
+                "x-fantasy-platform": "web",
+                "Referer": f"https://fantasy.espn.com/football/league/roster/freeagents?leagueId={league_id}"
+            }
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                err = f"HTTP Error {e.code}: {e.reason}"
+                if e.code in (401, 403):
+                    err += " (Authentifizierung abgelaufen oder ungültig - bitte espn_s2/swid prüfen)"
+                return {"status": "error", "free_agents": [], "error": err}
+            except Exception as e:
+                return {"status": "error", "free_agents": [], "error": f"Verbindungsfehler zur ESPN API: {e}"}
+
+            pool = []
+            for entry in data.get("players", []):
+                p = entry.get("player", {})
+                pid = p.get("id")
+                status = entry.get("status") or "FREEAGENT"
+                if not pid or status not in ("FREEAGENT", "WAIVERS"):
+                    continue
+                pool.append({
+                    "player_id": int(pid),
+                    "name": p.get("fullName", "Unknown Player"),
+                    "position": self.POS_MAP.get(p.get("defaultPositionId"), "FLEX"),
+                    "pro_team": self.PRO_TEAMS.get(p.get("proTeamId", 0), "FA"),
+                    "injury": p.get("injuryStatus", "ACTIVE"),
+                    "projected": self._extract_week_projection(p, sp),
+                    "eligible_slots": p.get("eligibleSlots", []),
+                    "lineup_locked": bool(entry.get("lineupLocked", False)),
+                    "status": status,
+                    "on_waivers": status == "WAIVERS",
+                    "percent_owned": (p.get("ownership") or {}).get("percentOwned", 0.0)
+                })
+            pool.sort(key=lambda x: (-float(x.get("projected") or 0.0), x.get("name") or ""))
+            self._fa_pool_cache = pool
+            self._fa_pool_cache_ts = now
+
+        try:
+            cap = max(0, int(limit))
+        except (ValueError, TypeError):
+            cap = 50
+        return {
+            "status": "ok",
+            "scoring_period_id": sp,
+            "total_available": len(pool or []),
+            "free_agents": (pool or [])[:cap],
+            "updated_at": datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+        }
+
+    def validate_add_drop(self, items):
+        """
+        Safeguards für Free-Agent-Add/Drop (ESPN item type FREEAGENT, ADD oder DROP).
+        Drop-Item: fromLineupSlotId = aktueller Slot, toLineupSlotId = 0 oder -1.
+        Add-Item:  fromLineupSlotId = -1 (nicht im Kader), toLineupSlotId = frei gewordener Slot oder -1.
+        """
+        if not items or not isinstance(items, list):
+            return {"valid": False, "error": "Keine Transaktions-Items übergeben."}
+
+        entries = self._last_raw_roster_entries
+        if not entries:
+            self.fetch(force=True)
+            entries = getattr(self, "_last_raw_roster_entries", [])
+
+        player_map = {}
+        for e in entries:
+            p = e.get("playerPoolEntry", {}).get("player", {})
+            if p.get("id") is not None:
+                player_map[int(p["id"])] = e
+
+        fa_map = {a["player_id"]: a for a in (getattr(self, "_fa_pool_cache", None) or [])}
+        drops = 0
+        adds = 0
+        for item in items:
+            it_type = str(item.get("type", "")).upper()
+            if it_type not in ("FREEAGENT", "ADD", "DROP"):
+                return {"valid": False, "error": "Add/Drop-Transaktion erlaubt nur Items vom Typ FREEAGENT, ADD oder DROP."}
+            try:
+                pid = int(item.get("playerId"))
+                from_slot = int(item.get("fromLineupSlotId", -1))
+                to_slot = int(item.get("toLineupSlotId", -1))
+            except (ValueError, TypeError):
+                return {"valid": False, "error": f"Ungültiges Add/Drop-Item: {item}"}
+
+            is_add = (
+                it_type == "ADD"
+                or (it_type != "DROP" and from_slot == -1)
+                or item.get("fromTeamId") == 0
+            )
+
+            if is_add:
+                adds += 1
+                if pid in player_map:
+                    return {"valid": False, "error": f"Spieler {pid} ist bereits im eigenen Kader - kein Free Agent."}
+                if pid in fa_map and (fa_map[pid].get("lineup_locked") or fa_map[pid].get("injury") in ("OUT", "INJURY_RESERVE")):
+                    return {"valid": False, "error": f"Free Agent {fa_map[pid].get('name')} ist nicht verfügbar (locked/verletzt)."}
+            else:
+                drops += 1
+                entry = player_map.get(pid)
+                if entry is None:
+                    return {"valid": False, "error": f"Drop-Spieler {pid} nicht im Kader gefunden."}
+                pool_entry = entry.get("playerPoolEntry", {})
+                p_obj = pool_entry.get("player", {})
+                p_name = p_obj.get("fullName", f"Spieler {pid}")
+                if bool(pool_entry.get("lineupLocked", False)):
+                    return {"valid": False, "error": f"'{p_name}' ist gelockt (Spiel hat bereits begonnen oder ist beendet)."}
+                if int(entry.get("lineupSlotId", 20)) in (0, 21):
+                    return {"valid": False, "error": f"'{p_name}' steht nicht in der Aufstellung und kann nicht gedroppt werden."}
+                eligible = p_obj.get("eligibleSlots") or []
+                if eligible and to_slot not in (0, -1) and to_slot not in eligible:
+                    return {"valid": False, "error": f"Slot {to_slot} ist für '{p_name}' unzulässig (Eligible: {eligible})."}
+                if to_slot in (0, -1):
+                    continue
+                # Slot-Kompatibilität des Free Agents mit dem frei gewordenen Slot
+                if pid in fa_map and to_slot not in (fa_map[pid].get("eligible_slots") or [to_slot]):
+                    return {"valid": False, "error": f"Free Agent {fa_map[pid].get('name')} ist für Slot {to_slot} nicht berechtigt."}
+
+        if drops != 1 or adds != 1:
+            return {"valid": False, "error": "Add/Drop benötigt genau ein Drop- und ein Add-Item."}
+        return {"valid": True, "error": None}
+
+    def _get_player_bye_week(self, player_or_roster_entry):
+        """Ermittelt die Bye-Week eines Spielers aus Roster-Eintrag, Player-Dict oder Pro-Schedule-Cache."""
+        if not player_or_roster_entry:
+            return None
+        p = player_or_roster_entry
+        if isinstance(p, dict):
+            for k in ("bye_week", "byeWeek", "bye"):
+                v = p.get(k)
+                if v is not None:
+                    try:
+                        iv = int(v)
+                        if 1 <= iv <= 18:
+                            return iv
+                    except (ValueError, TypeError):
+                        pass
+            nested = p.get("playerPoolEntry", {}).get("player") or p.get("player")
+            if isinstance(nested, dict):
+                for k in ("bye_week", "byeWeek", "bye"):
+                    v = nested.get(k)
+                    if v is not None:
+                        try:
+                            iv = int(v)
+                            if 1 <= iv <= 18:
+                                return iv
+                        except (ValueError, TypeError):
+                            pass
+            pro_id = p.get("pro_team_id") or p.get("proTeamId")
+            pro_abbr = p.get("pro_team")
+            if (pro_id is None or not pro_abbr) and isinstance(nested, dict):
+                pro_id = pro_id or nested.get("proTeamId")
+                pro_abbr = pro_abbr or self.PRO_TEAMS.get(nested.get("proTeamId", 0))
+
+            schedule_data = getattr(self, "_pro_schedule_cache", None)
+            if schedule_data and isinstance(schedule_data, dict):
+                pts = schedule_data.get("settings", {}).get("proTeams", [])
+                for pt in pts:
+                    if (pro_id is not None and pt.get("id") == pro_id) or (pro_abbr and pt.get("abbrev") == pro_abbr):
+                        if pt.get("byeWeek"):
+                            try:
+                                return int(pt["byeWeek"])
+                            except (ValueError, TypeError):
+                                pass
+                        games = pt.get("proGamesByScoringPeriod", {})
+                        for w in range(1, 19):
+                            if str(w) in games and len(games[str(w)]) == 0:
+                                return w
+        return None
+
+    def scan_waiver_proposals(self, limit=50):
+        """
+        Vergleicht Free Agents mit nicht gestarteten, nicht gelockten Bank-Spielern
+        unter Berücksichtigung von FLEX-Kompatibilität und 3-Stufen-Nutzen
+        (Starter-Upgrade, Bench-Gain, Bye-Week-Coverage, Total Impact Score).
+        """
+        data = self.fetch()
+        if data.get("status") != "ok":
+            return {"status": "error", "proposals": [], "error": data.get("message", "Roster-Abruf fehlgeschlagen.")}
+
+        roster = data.get("roster", [])
+        week = data.get("current_week", 1)
+        fa_res = self.fetch_free_agents(limit=limit)
+        if fa_res.get("status") != "ok":
+            return {"status": "error", "proposals": [], "error": fa_res.get("error")}
+
+        # Drop-Kandidaten: Bank ohne IR, ohne gelockte Spieler, ohne Starter (Schutz für Top-Spieler)
+        droppable = sorted(
+            [p for p in roster if not p.get("is_starter") and not p.get("is_ir") and not p.get("is_locked")],
+            key=lambda x: float(x.get("projected") or 0.0)
+        )
+        add_candidates = [
+            a for a in fa_res.get("free_agents", [])
+            if not a.get("on_waivers")
+            and not a.get("lineup_locked")
+            and a.get("injury") not in ("OUT", "INJURY_RESERVE")
+            and float(a.get("projected") or 0.0) > 0.0
+        ]
+
+        starters = [p for p in roster if p.get("is_starter")]
+        flex_positions = {"RB", "WR", "TE"}
+
+        target_bye_weeks = [w for w in (week + 1, week + 2, week + 3) if 1 <= w <= 18]
+        if not target_bye_weeks:
+            target_bye_weeks = [week]
+
+        created = []
+        used_fa = set()
+        for bench in droppable:
+            if len(created) >= self.WAIVER_MAX_PROPOSALS:
+                break
+            slot_id = int(bench.get("slot_id") or 20)
+            bench_proj = float(bench.get("projected") or 0.0)
+            bench_pos = str(bench.get("position") or "FLEX").upper()
+            is_bench_flex = bench_pos in flex_positions
+
+            for fa in add_candidates:
+                if fa["player_id"] in used_fa:
+                    continue
+                eligible = fa.get("eligible_slots") or []
+                if eligible and slot_id not in eligible and 20 not in eligible:
+                    continue
+
+                fa_pos = str(fa.get("position") or "FLEX").upper()
+                is_fa_flex = fa_pos in flex_positions or 23 in eligible
+
+                # FLEX- & Positions-Kompatibilität prüfen
+                same_pos = (fa_pos == bench_pos)
+                both_flex = (is_fa_flex and is_bench_flex)
+                remaining_pos_count = sum(
+                    1 for p in roster
+                    if str(p.get("position") or "").upper() == bench_pos
+                    and p.get("player_id") != bench.get("player_id")
+                )
+                legal_swap = same_pos or both_flex or (remaining_pos_count >= 1)
+                if not legal_swap:
+                    continue
+
+                gain = round(float(fa.get("projected") or 0.0) - bench_proj, 2)
+                if gain < self.WAIVER_MIN_GAIN:
+                    # Kandidaten sind nach Projektion sortiert - schlechtere gibt es nicht mehr
+                    break
+
+                fa_proj = float(fa.get("projected") or 0.0)
+
+                # 1. Stufe: Starter-Upgrade
+                if is_fa_flex:
+                    cand_starters = [
+                        s for s in starters
+                        if str(s.get("position") or "").upper() == fa_pos
+                        or str(s.get("slot") or "").upper() == "FLEX"
+                        or int(s.get("slot_id") or 0) == 23
+                        or str(s.get("slot") or "").upper() in ("RB/WR", "WR/TE")
+                    ]
+                    if not cand_starters:
+                        cand_starters = [
+                            s for s in starters
+                            if str(s.get("position") or "").upper() in flex_positions
+                        ]
+                else:
+                    cand_starters = [
+                        s for s in starters
+                        if str(s.get("position") or "").upper() == fa_pos
+                    ]
+
+                if cand_starters:
+                    weakest_starter = min(cand_starters, key=lambda s: float(s.get("projected") or 0.0))
+                    weakest_proj = float(weakest_starter.get("projected") or 0.0)
+                    pts_vs_starter = round(fa_proj - weakest_proj, 2)
+                    is_starter_upgrade = pts_vs_starter > 0
+                else:
+                    weakest_starter = None
+                    weakest_proj = 0.0
+                    pts_vs_starter = round(fa_proj, 2)
+                    is_starter_upgrade = False
+
+                # 2. Stufe: Bench-Gain
+                bench_gain = gain
+
+                # 3. Stufe: Bye-Week-Coverage für die Position in den nächsten 3 Wochen
+                team_pos_players = [
+                    p for p in roster
+                    if (str(p.get("position") or "").upper() == fa_pos or (is_fa_flex and str(p.get("position") or "").upper() in flex_positions))
+                    and p.get("player_id") != bench.get("player_id")
+                ]
+                bye_weeks_found = []
+                affected_players = []
+                for p in team_pos_players:
+                    bw = self._get_player_bye_week(p)
+                    if bw and bw in target_bye_weeks:
+                        if bw not in bye_weeks_found:
+                            bye_weeks_found.append(bw)
+                        affected_players.append(f"{p.get('name')} (KW {bw})")
+
+                fa_bye = self._get_player_bye_week(fa)
+                effective_byes = [w for w in bye_weeks_found if w != fa_bye]
+                has_bye_protection = len(effective_byes) > 0
+                bye_label = f"KW {', '.join(str(w) for w in sorted(effective_byes))}" if has_bye_protection else None
+                bye_score = 100 if has_bye_protection else 0
+
+                # 4. Total Impact Score (0 - 100)
+                proj_score = min(35.0, max(0.0, fa_proj * 1.75))
+                if is_starter_upgrade:
+                    upgrade_score = min(35.0, 15.0 + max(0.0, pts_vs_starter) * 4.0)
+                else:
+                    upgrade_score = max(0.0, 5.0 + pts_vs_starter * 1.0) if pts_vs_starter > -5 else 0.0
+                bench_score = min(20.0, max(0.0, gain * 2.0))
+                bye_impact = 15.0 if has_bye_protection else 0.0
+                total_impact_score = round(min(100.0, max(0.0, proj_score + upgrade_score + bench_score + bye_impact)), 1)
+
+                moves = [
+                    {
+                        "playerId": int(bench["player_id"]),
+                        "type": "FREEAGENT",
+                        "fromLineupSlotId": slot_id,
+                        "toLineupSlotId": self.FA_DROP_SLOT_ID
+                    },
+                    {
+                        "playerId": int(fa["player_id"]),
+                        "type": "FREEAGENT",
+                        "fromLineupSlotId": self.FA_ADD_SLOT_ID,
+                        "toLineupSlotId": slot_id
+                    }
+                ]
+                prop_id = f"prop_waiver_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{bench['player_id']}"
+                if is_starter_upgrade and weakest_starter:
+                    reason = (
+                        f"Starter-Upgrade (+{pts_vs_starter} Pkt vs {weakest_starter.get('name')}): "
+                        f"{fa['name']} ({fa_pos}, {fa.get('pro_team', 'FA')}) "
+                        f"projiziert {fa_proj} Pkt gegenüber {bench['name']} mit {bench_proj} Pkt auf Bank."
+                    )
+                else:
+                    reason = (
+                        f"Bank-Upgrade: {fa['name']} ({fa_pos}, "
+                        f"{fa.get('pro_team', 'FA')}, {fa.get('injury', 'ACTIVE')}) "
+                        f"projiziert {fa_proj} Pkt gegenüber {bench['name']} mit {bench_proj} Pkt."
+                    )
+                if has_bye_protection and bye_label:
+                    reason += f" Deckt anstehende Bye-Week ab ({bye_label})."
+
+                created.append(self.add_proposal({
+                    "id": prop_id,
+                    "created_at": int(time.time()),
+                    "week": week,
+                    "action": "ADD_DROP",
+                    "status": "pending",
+                    "reason": reason,
+                    "confidence": round(min(0.99, max(0.5, total_impact_score / 100.0)), 2),
+                    "projected_gain": gain,
+                    "bench_gain": bench_gain,
+                    "starter_upgrade": {
+                        "pts_vs_starter": pts_vs_starter,
+                        "is_starter_upgrade": is_starter_upgrade,
+                        "starter_name": weakest_starter.get("name") if weakest_starter else None,
+                        "starter_projected": weakest_proj if weakest_starter else 0.0
+                    },
+                    "is_starter_upgrade": is_starter_upgrade,
+                    "pts_vs_starter": pts_vs_starter,
+                    "bye_week_coverage": {
+                        "has_protection": has_bye_protection,
+                        "score": bye_score,
+                        "text": bye_label or "KEINE",
+                        "bye_weeks": effective_byes,
+                        "affected_players": affected_players
+                    },
+                    "bye_week_text": bye_label,
+                    "has_bye_protection": has_bye_protection,
+                    "total_impact_score": total_impact_score,
+                    "player_in_id": int(fa["player_id"]),
+                    "player_in_name": fa["name"],
+                    "player_in_position": fa_pos,
+                    "player_in_projected": fa.get("projected", 0.0),
+                    "player_out_id": int(bench["player_id"]),
+                    "player_out_name": bench["name"],
+                    "player_out_position": bench_pos,
+                    "player_out_projected": bench_proj,
+                    "moves": moves
+                }))
+                used_fa.add(fa["player_id"])
+                break
+
+        self.log_decision(
+            "WAIVER_SCAN",
+            f"Waiver-Scan Woche {week}: {len(fa_res.get('free_agents', []))} Free Agents geprüft, "
+            f"{len(droppable)} Bank-Spieler als Drop-Kandidaten, {len(created)} ADD_DROP-Vorschläge erstellt.",
+            success=True,
+            metadata={
+                "week": week,
+                "free_agents_checked": fa_res.get("total_available", 0),
+                "drop_candidates": len(droppable),
+                "proposals": [p.get("id") for p in created],
+                "min_gain": self.WAIVER_MIN_GAIN
+            }
+        )
+
+        return {
+            "status": "ok",
+            "week": week,
+            "free_agents_checked": fa_res.get("total_available", 0),
+            "drop_candidates": len(droppable),
+            "proposals": created,
+            "updated_at": datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+        }
 
     def _get_9router_api_key(self):
         env_key = os.environ.get("ROUTER_API_KEY") or os.environ.get("NINEROUTER_API_KEY") or os.environ.get("HERMES_API_KEY")
@@ -1767,10 +2465,14 @@ class EspnFantasyClient:
             print(f"[ERROR] EspnFantasyClient: Fehler beim Aufrufen von ha_service.flash_light: {e}", file=sys.stderr, flush=True)
         return False
 
-    def start_poller(self, interval=None):
-        """Startet den periodischen Hintergrund-Poller-Thread, falls nicht bereits aktiv."""
+    def start_poller(self, interval=None, force=False):
+        """Startet den periodischen Hintergrund-Poller-Thread nur wenn espn.enabled=True (oder force=True)."""
         with self._poller_lock:
             if self._poller_running:
+                return
+            cfg = self._load_config()
+            if not force and not cfg.get("enabled", False):
+                print("[INFO] EspnScorePoller deaktiviert (espn.enabled=false in config.json; On-Demand aktiv).", flush=True)
                 return
             self._poller_running = True
             if interval:
@@ -1797,7 +2499,7 @@ class EspnFantasyClient:
         while self._poller_running:
             try:
                 cfg = self._load_config()
-                if cfg.get("enabled", True):
+                if cfg.get("enabled", False):
                     self.fetch(force=True)
                     self._check_ai_manager_cycle()
             except Exception as e:

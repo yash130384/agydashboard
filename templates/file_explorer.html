@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LCARS FILE EXPLORER</title>
+<style>
+:root{
+  --bg:#0b0f16; --panel:#131b26; --line:#26364a; --fg:#e8f0f7; --dim:#8ba3bb;
+  --accent:#4dd0e1; --gold:#ffb74d; --red:#ff5252; --green:#44dd88;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.35 system-ui,sans-serif;padding:12px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+h1{font-size:1.05rem;margin:0;color:var(--accent);letter-spacing:.08em}
+button,input{font:inherit}
+.btn{background:#1d2a38;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:6px 10px;cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn.gold{border-color:var(--gold);color:var(--gold)}
+.btn:disabled{opacity:.52;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+td,.size{font-variant-numeric:tabular-nums}
+select,input[type=text]{background:#0d141d;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:6px 8px}
+.roots{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.root-btn{background:#16202c;border:1px solid var(--line);border-radius:5px;padding:5px 9px;cursor:pointer;color:var(--dim);font-size:.78rem}
+.root-btn.active{border-color:var(--accent);color:var(--accent)}
+.root-btn.ro{border-color:var(--red);color:var(--red)}
+.root-btn.rw{border-color:var(--green);color:var(--green)}
+#roBar{display:none;background:#2a1414;border:1px solid var(--red);border-radius:5px;padding:6px 10px;color:var(--red);font-size:.82rem;margin:6px 0}
+#roBar.show{display:block}
+#path{font-family:ui-monospace,monospace;color:var(--gold);font-size:.82rem;word-break:break-all;margin:6px 0}
+#list{background:var(--panel);border:1px solid var(--line);border-radius:6px;max-height:58vh;overflow:auto}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:#101720;color:var(--dim);text-align:left;font-size:.74rem;padding:6px 8px;border-bottom:1px solid var(--line);z-index:1}
+td{padding:5px 8px;border-bottom:1px solid #1c2735;font-size:.82rem}
+tr:hover td{background:#182430}
+tr.sel td{background:#243447}
+.name{cursor:pointer;word-break:break-all}
+.name:hover{color:var(--accent)}
+.dir{color:var(--accent)}
+.size{text-align:right;font-family:ui-monospace,monospace;color:var(--dim)}
+.meta{font-size:.76rem;color:var(--dim)}
+#status{font-size:.78rem;color:var(--dim);min-height:1.2em;margin-top:8px}
+#status.ok{color:var(--green)} #status.err{color:var(--red)}
+.code{display:none;background:#1b1207;border:1px solid var(--gold);border-radius:6px;padding:8px;margin-top:8px;align-items:center;gap:8px}
+.code.show{display:flex}
+</style>
+</head>
+<body>
+<h1>▣ LCARS FILE EXPLORER // FREIGABE 0901</h1>
+<div class="roots" id="roots"></div>
+<div class="bar">
+  <button class="btn" id="up">↑ ZURÜCK</button>
+  <input type="text" id="filter" placeholder="Filter…" style="width:180px">
+  <button class="btn" id="selAll">ALLE AUSWÄHLEN</button>
+  <button class="btn" id="selNone">AUSWAHL LEEREN</button>
+  <button class="btn gold" id="selBig">GROSSE DATEIEN &gt; 100 MB</button>
+  <span class="meta" id="selInfo">0 ausgewählt</span>
+</div>
+<div id="path">—</div>
+<div id="roBar">🔒 NUR-LESEN-LAUFWERK // Löschen und Papierkorb sind hier nicht möglich.</div>
+<div id="list"><table><thead><tr>
+  <th style="width:28px"></th><th>NAME</th><th style="width:100px">GRÖSSE</th><th style="width:130px">GEÄNDERT</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bar" style="margin-top:8px">
+  <button class="btn" id="prev">◀ VORHERIGE</button>
+  <button class="btn" id="next">NÄCHSTE ▶</button>
+  <span class="meta" id="pageInfo"></span>
+  <button class="btn danger" id="trashBtn" disabled>✕ IN PAPIERKORB</button>
+</div>
+<div class="code" id="codeBox">
+  <span>FREIGABECODE:</span>
+  <input type="text" id="code" maxlength="8" placeholder="0901" style="width:90px">
+  <button class="btn gold" id="confirmTrash">BESTÄTIGEN</button>
+  <button class="btn" id="cancelTrash">ABBRECHEN</button>
+</div>
+<div id="status"></div>
+
+<script>
+const LIMIT = 500;
+let currentPath = null, currentParent = null, offset = 0, total = 0, entries = [], selection = new Set();
+let roots = [], currentWritable = true;
+
+function writableForPath(p){
+  const root = roots.find(r => p === r.path || p.startsWith(r.path + '/'));
+  return root ? !!root.writable : false;
+}
+function updateWriteState(){
+  document.getElementById('roBar').classList.toggle('show', !currentWritable);
+  updateSel();
+}
+
+function gb(n){ if(n===undefined||n===null) return '–'; if(n<1e9) return (n/1e6).toFixed(0)+' MB'; return (n/1e9).toFixed(2)+' GB'; }
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function status(msg, kind=''){ const e=document.getElementById('status'); e.textContent=msg; e.className=kind; }
+
+async function loadRoots(){
+  const r = await fetch('/api/files/roots'); const d = await r.json();
+  roots = d.roots || [];
+  const box = document.getElementById('roots'); box.innerHTML='';
+  roots.forEach(root=>{
+    const b=document.createElement('button');
+    b.className='root-btn'+(currentPath===root.path?' active':'')+(root.writable?' rw':' ro');
+    const mode = root.writable ? '✎ SCHREIBBAR' : '🔒 NUR LESEN';
+    b.textContent=root.label+' · '+mode+(root.available!==null?' · '+gb(root.available)+' frei':'');
+    b.title=root.path+(root.writable?'':' (nur lesend – Löschen nicht möglich)');
+    b.onclick=()=>navigate(root.path); box.appendChild(b);
+  });
+  if(!currentPath && roots.length) navigate(roots[0].path);
+}
+
+async function navigate(path, newOffset=0){
+  if(path) currentPath=path; offset=newOffset; selection.clear();
+  const r=await fetch('/api/files/list?path='+encodeURIComponent(currentPath)+'&offset='+offset+'&limit='+LIMIT);
+  const d=await r.json();
+  if(d.error){ status('FEHLER: '+d.error,'err'); return; }
+  entries=d.entries||[]; total=d.total||0; currentParent=d.parent||null;
+  currentWritable = writableForPath(currentPath);
+  document.getElementById('path').textContent=d.path;
+  document.getElementById('pageInfo').textContent=`${offset+1}–${Math.min(offset+LIMIT,total)} von ${total}`;
+  document.getElementById('prev').disabled=offset===0;
+  document.getElementById('next').disabled=offset+LIMIT>=total;
+  render(); loadRoots(); updateWriteState();
+}
+
+function render(){
+  const filter=document.getElementById('filter').value.trim().toLowerCase();
+  const tbody=document.getElementById('rows'); tbody.innerHTML='';
+  entries.filter(e=>!filter||e.name.toLowerCase().includes(filter)).forEach(e=>{
+    const tr=document.createElement('tr'); if(selection.has(e.path)) tr.className='sel';
+    const cb=document.createElement('td'); const input=document.createElement('input');
+    input.type='checkbox'; input.checked=selection.has(e.path);
+    input.onchange=()=>{ input.checked?selection.add(e.path):selection.delete(e.path); tr.className=input.checked?'sel':''; updateSel(); };
+    cb.appendChild(input); tr.appendChild(cb);
+    const nm=document.createElement('td'); nm.className='name'+(e.is_dir?' dir':'');
+    nm.textContent=(currentWritable?'':'🔒 ')+(e.is_dir?'📁 ':'📄 ')+e.name;
+    nm.onclick=()=> e.is_dir ? navigate(e.path) : status('DATEI: '+e.path);
+    if(e.is_dir) nm.onclick=()=>navigate(e.path);
+    tr.appendChild(nm);
+    const sz=document.createElement('td'); sz.className='size'; sz.textContent=e.is_dir?'—':gb(e.size); tr.appendChild(sz);
+    const dt=document.createElement('td'); dt.className='meta';
+    dt.textContent=new Date(e.mtime*1000).toLocaleString('de-DE'); tr.appendChild(dt);
+    tbody.appendChild(tr);
+  });
+  updateSel();
+}
+
+function updateSel(){
+  let bytes=0; entries.forEach(e=>{ if(selection.has(e.path)&&!e.is_dir) bytes+=e.size; });
+  const info = selection.size+' ausgewählt · '+gb(bytes)+(currentWritable?'':' · NUR LESEN');
+  document.getElementById('selInfo').textContent=info;
+  document.getElementById('trashBtn').disabled=selection.size===0 || !currentWritable;
+}
+
+document.getElementById('up').onclick=()=>{ if(currentParent) navigate(currentParent); };
+document.getElementById('prev').onclick=()=>navigate(null,Math.max(0,offset-LIMIT));
+document.getElementById('next').onclick=()=>navigate(null,offset+LIMIT);
+document.getElementById('filter').oninput=render;
+document.getElementById('selAll').onclick=()=>{ entries.forEach(e=>selection.add(e.path)); render(); };
+document.getElementById('selNone').onclick=()=>{ selection.clear(); render(); };
+document.getElementById('selBig').onclick=()=>{ entries.forEach(e=>{ if(!e.is_dir&&e.size>100e6) selection.add(e.path); }); render(); };
+document.getElementById('trashBtn').onclick=()=>{
+  if(!currentWritable){ status('NUR-LESEN-LAUFWERK – Löschen hier nicht möglich','err'); return; }
+  document.getElementById('codeBox').classList.add('show'); document.getElementById('code').focus();
+};
+document.getElementById('cancelTrash').onclick=()=>document.getElementById('codeBox').classList.remove('show');
+document.getElementById('confirmTrash').onclick=async ()=>{
+  const code=document.getElementById('code').value.trim();
+  if(code!=='0901'){ status('FALSCHER CODE','err'); return; }
+  if(!currentWritable){ status('NUR-LESEN-LAUFWERK – Löschen hier nicht möglich','err'); return; }
+  status('Verschiebe '+selection.size+' Einträge in den Papierkorb …');
+  const r=await fetch('/api/files/trash',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:code,paths:[...selection]})});
+  const d=await r.json();
+  if(d.error){ status('FEHLER: '+d.error,'err'); return; }
+  const ok=(d.results||[]).filter(x=>x.ok).length, bad=(d.results||[]).length-ok;
+  document.getElementById('codeBox').classList.remove('show'); document.getElementById('code').value='';
+  status(ok+' in Papierkorb verschoben'+(bad?', '+bad+' fehlgeschlagen':'')+' — Details in der Konsole','ok');
+  console.table(d.results); navigate();
+};
+
+loadRoots();
+</script>
+</body>
+</html>

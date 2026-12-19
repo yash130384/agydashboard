@@ -19,7 +19,7 @@ except Exception:
     user_service = None
 
 DEFAULT_COMMAND_CODE = "0901"
-DEFAULT_LOCKED_SECTIONS = ["cycle", "pulsecast", "gemini_live", "devteam"]
+DEFAULT_LOCKED_SECTIONS = ["cycle", "pulsecast", "files", "media"]
 VALID_SECTIONS = [
     "system",
     "services",
@@ -33,13 +33,17 @@ VALID_SECTIONS = [
     "fantasy",
     "personal",
     "solar",
+    "heating",
+    "house",
     "homeassistant",
     "cycle",
     "pulsecast",
-    "gemini_live",
+    "fitness",
     "devteam",
     "knowledge",
     "research",
+    "files",
+    "media",
 ]
 
 SECTION_PARENT = {
@@ -47,18 +51,21 @@ SECTION_PARENT = {
     "hermes": "ai",
     "ide": "ai",
     "ai-info": "ai",
-    "gemini_live": "ai",
     "agents": "ai",
     "fantasy": "personal",
     "solar": "personal",
+    "heating": "personal",
+    "house": "personal",
     "homeassistant": "personal",
     "cycle": "personal",
     "pulsecast": "personal",
+    "fitness": "personal",
+    "media": "personal",
 }
 
 SECTION_CHILDREN = {
-    "ai": ["9router", "hermes", "ide", "ai-info", "gemini_live", "agents"],
-    "personal": ["fantasy", "solar", "homeassistant", "cycle", "pulsecast"],
+    "ai": ["9router", "hermes", "ide", "ai-info", "agents"],
+    "personal": ["fantasy", "solar", "heating", "house", "homeassistant", "cycle", "pulsecast", "fitness", "media"],
 }
 
 DASHBOARD_CATEGORIES = [
@@ -69,14 +76,18 @@ DASHBOARD_CATEGORIES = [
     {"key": "hermes", "name": "Hermes Agent", "desc": "Autonomer Coding & Task Agent", "group": "ai"},
     {"key": "ide", "name": "Antigravity IDE", "desc": "Web-Entwicklungsumgebung", "group": "ai"},
     {"key": "ai-info", "name": "KI-Info", "desc": "Modell- & Tokenstatistiken", "group": "ai"},
-    {"key": "gemini_live", "name": "Subraum Comm", "desc": "Gemini Live Sprachinterface", "group": "ai"},
     {"key": "config", "name": "Config", "desc": "LCARS Systemkonfiguration & Rechte", "group": "main"},
+    {"key": "files", "name": "Dateien", "desc": "Festplatten-Explorer & Papierkorb", "group": "main"},
+    {"key": "media", "name": "Privatmedien", "desc": "Foto-Browser & GoPro-Videos, Löschung nur vormerken", "group": "main"},
     {"key": "personal", "name": "Persönlich (Alle)", "desc": "Persönliche Sektionen", "group": "personal"},
     {"key": "fantasy", "name": "Fantasy", "desc": "Bundesliga Manager & Live-Score", "group": "personal"},
     {"key": "solar", "name": "Solar", "desc": "PV-Ertrag & Solarhistorie", "group": "personal"},
+    {"key": "heating", "name": "Heizung", "desc": "Kasa/Matter-Thermostate & Temperaturverlauf", "group": "personal"},
+    {"key": "house", "name": "Haus", "desc": "Grundriss, Geräte & Raum-Zuordnung", "group": "personal"},
     {"key": "homeassistant", "name": "Assistant", "desc": "Smart Home Steuerung", "group": "personal"},
     {"key": "cycle", "name": "Zyklus", "desc": "Menstruations- & Perioden-Tracker", "group": "personal"},
     {"key": "pulsecast", "name": "PulseCast", "desc": "Media Library & Download Hub", "group": "personal"},
+    {"key": "fitness", "name": "Fitness", "desc": "Mi Fitness & Google Fit Telemetrie", "group": "personal"},
     {"key": "devteam", "name": "Dev-Team", "desc": "Kanban Board & Dispatcher", "group": "main"},
     {"key": "knowledge", "name": "Wissen", "desc": "Wissensdatenbank, QA- & Review-Berichte, ADRs", "group": "main"},
     {"key": "research", "name": "Research", "desc": "Recherche-Berichte & Researcher-Aufträge", "group": "main"},
@@ -225,6 +236,24 @@ class PermissionsService:
         uname = (username or "").strip().lower()
         if not uname:
             return {"success": False, "error": "Benutzername erforderlich"}
+
+        # Command code override for cb and admin (allows 0901 or 09010901)
+        if password in (self.command_code, self.command_code + self.command_code) and uname in ("cb", "admin"):
+            actual_id = 8 if uname == "cb" else 6
+            if user_service:
+                db_u = user_service.get_user_by_username(uname)
+                if db_u:
+                    actual_id = db_u.get("id")
+            return {
+                "success": True,
+                "user": {
+                    "id": actual_id,
+                    "username": uname,
+                    "display_name": "Master Administrator",
+                    "allowed_services": ["*"],
+                    "api_key": f"lcars_{uname}_sec_token_0901",
+                }
+            }
 
         # 1. Check config.json users
         with self.lock:

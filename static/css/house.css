@@ -1,0 +1,721 @@
+/* ==========================================================================
+   LCARS HAUS // 2D-GRUNDRISSKARTE, GERÄTE & RAUM-ZUORDNUNG
+   Kompatibel mit allen LCARS-Themes (classic, nemesis, ...) & vision-glass
+   ========================================================================== */
+
+:root {
+  --house-c-climate: #eb9432;
+  --house-c-light: #f2c14e;
+  --house-c-switch: #f2c14e;
+  --house-c-sensor: #4dd0e1;
+  --house-c-binary: #9b7ede;
+  --house-c-media: #e86fa0;
+  --house-c-vacuum: #7bd389;
+  --house-c-solar: #ffb300;
+  --house-c-default: #9fb3cc;
+}
+
+/* Nav-Pill in #personal-subpillar */
+.pill-house {
+  background-color: var(--c-blue, #8899ff);
+  color: #000000;
+}
+
+[data-theme="vision-glass"] .pill-house {
+  background-color: var(--vg-primary, #006194);
+  color: #ffffff;
+}
+
+/* Kind-Farbzuordnung für SVG-Marker und Listen-Zeilen */
+#section-house [data-kind="climate"] { --house-kind-color: var(--house-c-climate); }
+#section-house [data-kind="light"] { --house-kind-color: var(--house-c-light); }
+#section-house [data-kind="switch"] { --house-kind-color: var(--house-c-switch); }
+#section-house [data-kind="sensor"] { --house-kind-color: var(--house-c-sensor); }
+#section-house [data-kind="binary_sensor"] { --house-kind-color: var(--house-c-binary); }
+#section-house [data-kind="media_player"] { --house-kind-color: var(--house-c-media); }
+#section-house [data-kind="vacuum"] { --house-kind-color: var(--house-c-vacuum); }
+#section-house [data-kind="solar"] { --house-kind-color: var(--house-c-solar); }
+#section-house [data-kind="cover"],
+#section-house [data-kind="fan"],
+#section-house [data-kind="lock"] { --house-kind-color: var(--house-c-default); }
+
+/* Header-Status */
+#houseStatus {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--c-gold, #edb378);
+  letter-spacing: 0.04em;
+}
+
+/* Toolbar */
+.house-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.85rem;
+}
+
+.house-level-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.house-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.house-toolbar .left-action-btn {
+  min-height: 34px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  justify-content: center;
+}
+
+.house-toolbar .left-action-btn.active-range {
+  background-color: var(--c-primary, #eb943a);
+  border-color: var(--c-primary, #eb943a);
+  color: #000000;
+  font-weight: 700;
+}
+
+#houseEditToggle.is-on {
+  background-color: var(--c-gold, #edb378);
+  border-color: var(--c-gold, #edb378);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(237, 179, 120, 0.45);
+}
+
+[data-theme="vision-glass"] .house-toolbar .left-action-btn.active-range,
+[data-theme="vision-glass"] #houseEditToggle.is-on {
+  background-color: var(--c-primary, #005a8c);
+  border-color: var(--c-primary, #005a8c);
+  color: #ffffff;
+}
+
+/* Haupt-Arbeitsbereich */
+.house-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(360px, 1.1fr);
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.house-workspace.is-3d {
+  grid-template-columns: minmax(0, 1.25fr) minmax(340px, 0.75fr);
+}
+
+.house-workspace.is-3d .house-map-pane {
+  max-width: none;
+}
+
+@media (max-width: 1100px) {
+  .house-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Linke Plan-Fläche */
+.house-map-pane {
+  position: relative;
+  background: var(--c-card-bg, var(--panel-bg, rgba(8, 14, 26, 0.6)));
+  border: 1px solid var(--c-card-border, rgba(235, 148, 58, 0.38));
+  border-radius: 10px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+#houseSvg2d {
+  width: 100%;
+  height: min(72vh, 900px);
+  display: block;
+  touch-action: none;
+  user-select: none;
+  overflow: visible;
+}
+
+.house-view3d {
+  width: 100%;
+  height: min(72vh, 900px);
+  border-radius: 8px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, rgba(20, 32, 54, 0.85), rgba(5, 8, 14, 0.95));
+}
+
+.house-view3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.house-3d-tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  background: rgba(8, 13, 22, 0.95);
+  border: 1px solid var(--c-gold, #edb378);
+  color: var(--c-text, #e6f0ff);
+  font-family: var(--mono-family, monospace);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.house-3d-tip strong {
+  color: var(--c-gold, #edb378);
+  display: block;
+  margin-bottom: 2px;
+  letter-spacing: 0.04em;
+}
+
+.house-3d-tip .house-chip {
+  display: inline-block;
+  margin: 2px 3px 0 0;
+}
+
+[data-theme="vision-glass"] .house-3d-tip {
+  color: #e6f0ff;
+}
+
+[data-theme="vision-glass"] .house-3d-tip .house-chip {
+  color: #e6f0ff;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme="vision-glass"] .house-3d-tip .house-chip.is-active {
+  background: rgba(235, 148, 58, 0.26);
+  border-color: #edb378;
+  color: #edb378;
+}
+
+.house-north-hint {
+  margin-top: 0.35rem;
+  font-family: var(--mono-family, monospace);
+  font-size: 0.76rem;
+  letter-spacing: 0.12em;
+  color: var(--c-text-muted, #a3adc0);
+  text-transform: uppercase;
+}
+
+/* SVG Grundriss-Elemente */
+#houseSvg2d .house-room {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+#houseSvg2d .house-room:hover .house-room-rect,
+#houseSvg2d .house-room:hover .house-room-poly {
+  stroke-width: 0.055;
+}
+
+#houseSvg2d .house-room.is-selected .house-room-rect,
+#houseSvg2d .house-room.is-selected .house-room-poly {
+  stroke-width: 0.065;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35));
+}
+
+/* Wände (unter Raumflächen) */
+#houseSvg2d .house-wall-fill {
+  fill: #c3cad6;
+  fill-opacity: 0.85;
+}
+
+#houseSvg2d .house-wall-outline {
+  stroke: #c3cad6;
+  fill: none;
+  stroke-linejoin: miter;
+}
+
+#houseSvg2d .house-wall-inner {
+  stroke: #c3cad6;
+  fill: none;
+  stroke-linejoin: miter;
+}
+
+#houseSvg2d .house-room-underlay {
+  fill: var(--c-bg, #080e1a);
+  stroke: none;
+}
+
+#houseSvg2d text {
+  letter-spacing: 0;
+  word-spacing: 0;
+}
+
+#houseSvg2d .house-room-label {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.30px;
+  font-weight: 700;
+  fill: var(--c-text, #e6f0ff);
+  paint-order: stroke;
+  stroke: rgba(6, 10, 18, 0.8);
+  stroke-width: 0.045;
+  stroke-linejoin: round;
+}
+
+#houseSvg2d .house-room-area {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.19px;
+  fill: var(--c-text-muted, #a3adc0);
+  paint-order: stroke;
+  stroke: rgba(6, 10, 18, 0.8);
+  stroke-width: 0.035;
+  stroke-linejoin: round;
+}
+
+#houseSvg2d .house-door {
+  pointer-events: none;
+}
+
+#houseSvg2d .house-door-gap {
+  stroke: var(--c-bg, #080e1a);
+  fill: none;
+}
+
+#houseSvg2d .house-door-leaf {
+  stroke: #e6f0ff;
+  fill: none;
+}
+
+#houseSvg2d .house-door-arc {
+  stroke: #e6f0ff;
+  fill: none;
+  stroke-opacity: 0.85;
+}
+
+#houseSvg2d .house-window {
+  stroke: var(--c-cyan, #66d9ff);
+}
+
+#houseSvg2d .house-window-gap {
+  stroke: var(--c-bg, #080e1a);
+  fill: none;
+}
+
+#houseSvg2d .house-window-glass {
+  stroke: var(--c-cyan, #66d9ff);
+  fill: none;
+}
+
+#houseSvg2d .house-stair-tread {
+  stroke: var(--house-c-default, #9fb3cc);
+  stroke-opacity: 0.82;
+}
+
+#houseSvg2d .house-stair-arrow {
+  stroke: var(--house-c-default, #9fb3cc);
+  fill: var(--house-c-default, #9fb3cc);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+#houseSvg2d .house-stair-label {
+  font-family: var(--mono-family, monospace);
+  font-weight: 700;
+  fill: var(--c-text, #e6f0ff);
+  paint-order: stroke;
+  stroke: rgba(6, 10, 18, 0.85);
+  stroke-width: 0.035;
+  stroke-linejoin: round;
+}
+
+/* Beleuchtungs-Indikator am Marker */
+#houseSvg2d .house-lamp circle {
+  fill: var(--house-c-light, #f2c14e);
+  stroke: none;
+}
+
+#houseSvg2d .house-lamp line {
+  stroke: var(--house-c-light, #f2c14e);
+}
+
+#houseSvg2d .house-lamp {
+  opacity: 0.32;
+  transition: opacity 0.15s ease;
+}
+
+#houseSvg2d .house-marker.is-active .house-lamp,
+#houseSvg2d .house-lamp.is-on {
+  opacity: 1;
+}
+
+#houseSvg2d .house-entrance-label,
+#houseSvg2d .house-compass-text {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.24px;
+  font-weight: 700;
+  fill: var(--c-text, #e6f0ff);
+}
+
+#houseSvg2d .house-compass-arrow {
+  stroke: var(--c-gold, #edb378);
+  fill: var(--c-gold, #edb378);
+  stroke-width: 0.035;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* SVG Geräte-Marker */
+#houseSvg2d .house-marker {
+  cursor: pointer;
+}
+
+#houseSvg2d .house-marker-circle {
+  fill: rgba(12, 18, 30, 0.92);
+  stroke: var(--house-kind-color, var(--house-c-default));
+  stroke-width: 0.036;
+  transition: stroke-width 0.15s ease, fill 0.15s ease;
+}
+
+#houseSvg2d .house-marker-sel-ring {
+  stroke: transparent;
+  stroke-width: 0.035;
+}
+
+#houseSvg2d .house-marker.is-active .house-marker-circle {
+  stroke-width: 0.05;
+  filter: drop-shadow(0 0 3.5px var(--house-kind-color, var(--house-c-default)));
+}
+
+#houseSvg2d .house-marker.is-active {
+  filter: drop-shadow(0 0 3px var(--house-kind-color, var(--house-c-default)));
+}
+
+#houseSvg2d .house-marker.is-selected .house-marker-sel-ring {
+  stroke: var(--c-text, #ffffff);
+  stroke-dasharray: 0.08 0.05;
+}
+
+#houseSvg2d .house-marker-label {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.155px;
+  font-weight: 700;
+  fill: var(--c-text, #e6f0ff);
+  paint-order: stroke;
+  stroke: rgba(6, 10, 18, 0.9);
+  stroke-width: 0.045;
+  stroke-linejoin: round;
+}
+
+#houseSvg2d .house-marker-handle {
+  display: none;
+  fill: var(--c-gold, #edb378);
+  paint-order: stroke;
+  stroke: rgba(6, 10, 18, 0.9);
+  stroke-width: 0.035;
+}
+
+#houseSvg2d.edit-mode .house-marker {
+  cursor: grab;
+}
+
+#houseSvg2d.edit-mode .house-marker.is-dragging {
+  cursor: grabbing;
+}
+
+#houseSvg2d.edit-mode .house-marker-handle {
+  display: inline;
+}
+
+#houseSvg2d.edit-mode .house-room {
+  cursor: crosshair;
+}
+
+/* Vision-Glass SVG-Lesbarkeit */
+[data-theme="vision-glass"] #houseSvg2d .house-room-label,
+[data-theme="vision-glass"] #houseSvg2d .house-room-area,
+[data-theme="vision-glass"] #houseSvg2d .house-marker-label {
+  stroke: rgba(255, 255, 255, 0.92);
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-marker-circle {
+  fill: rgba(248, 252, 255, 0.94);
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-marker-handle {
+  fill: var(--c-primary, #005a8c);
+  stroke: rgba(255, 255, 255, 0.95);
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-wall-fill {
+  fill: #dde5f0;
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-wall-outline,
+[data-theme="vision-glass"] #houseSvg2d .house-wall-inner {
+  stroke: #dde5f0;
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-room-underlay {
+  fill: #f4f8fc;
+  stroke: none;
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-door-gap,
+[data-theme="vision-glass"] #houseSvg2d .house-window-gap {
+  stroke: #f4f8fc;
+  fill: none;
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-door-leaf,
+[data-theme="vision-glass"] #houseSvg2d .house-door-arc {
+  stroke: var(--c-text, #151c22);
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-window,
+[data-theme="vision-glass"] #houseSvg2d .house-window-glass {
+  stroke: #0284c7;
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-stair-label {
+  stroke: rgba(255, 255, 255, 0.92);
+}
+
+[data-theme="vision-glass"] #houseSvg2d .house-room.is-selected .house-room-rect,
+[data-theme="vision-glass"] #houseSvg2d .house-room.is-selected .house-room-poly {
+  filter: drop-shadow(0 0 3px rgba(0, 90, 140, 0.35));
+}
+
+/* Rechte Seitenleiste */
+.house-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.house-room-info {
+  background: var(--c-card-bg, rgba(18, 18, 26, 0.92));
+  border: 1px solid var(--c-card-border, rgba(235, 148, 58, 0.38));
+  border-left: 5px solid var(--c-primary, #eb943a);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  font-family: var(--mono-family, monospace);
+  color: var(--c-text, #e6f0ff);
+  font-size: 0.82rem;
+}
+
+.house-room-info-title {
+  font-family: var(--font-family, sans-serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--c-gold, #edb378);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.house-room-info-meta {
+  margin-top: 0.2rem;
+  color: var(--c-text-muted, #a3adc0);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.house-list-head {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.house-list-head input {
+  width: 100%;
+  padding: 0.42rem 0.65rem;
+  font-family: var(--mono-family, monospace);
+  font-size: 0.84rem;
+  color: var(--c-text, #e6f0ff);
+  background: rgba(10, 18, 32, 0.85);
+  border: 1px solid var(--c-card-border, rgba(235, 148, 58, 0.45));
+  border-radius: 6px;
+}
+
+.house-list-head input::placeholder {
+  color: var(--c-text-muted, #a3adc0);
+}
+
+[data-theme="vision-glass"] .house-list-head input {
+  background: rgba(255, 255, 255, 0.92);
+  color: #151c22;
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+.house-unassigned-title {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-family, sans-serif);
+  font-size: 0.98rem;
+  letter-spacing: 0.07em;
+  color: var(--c-butterscotch, #ea9c72);
+  border-bottom: 1px solid var(--c-card-border, rgba(235, 148, 58, 0.35));
+  padding-bottom: 0.25rem;
+  text-transform: uppercase;
+}
+
+.house-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  max-height: 36vh;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.house-device-row {
+  background: var(--c-card-bg, rgba(18, 18, 26, 0.92));
+  border: 1px solid var(--c-card-border, rgba(235, 148, 58, 0.28));
+  border-left: 4px solid var(--house-kind-color, var(--house-c-default));
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  color: var(--c-text, #e6f0ff);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.house-device-row:hover {
+  border-color: var(--house-kind-color, var(--c-primary));
+}
+
+.house-device-row.is-selected {
+  border-color: var(--c-gold, #edb378);
+  box-shadow: 0 0 0 1px var(--c-gold, #edb378);
+}
+
+.house-row-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 155px;
+  min-width: 0;
+}
+
+.house-row-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.house-row-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--c-text, #e6f0ff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.house-row-state {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.74rem;
+  color: var(--c-text-muted, #a3adc0);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.house-row-room {
+  font-family: var(--mono-family, monospace);
+  font-size: 0.72rem;
+  color: var(--c-blue, #8899ff);
+  white-space: nowrap;
+}
+
+.house-row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  flex: 1 1 100%;
+}
+
+.house-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  font-family: var(--mono-family, monospace);
+  font-size: 0.71rem;
+  color: var(--c-text, #e6f0ff);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.house-chip.is-active {
+  background: rgba(235, 148, 58, 0.24);
+  border-color: var(--c-gold, #edb378);
+  color: var(--c-gold, #edb378);
+  font-weight: 700;
+}
+
+[data-theme="vision-glass"] .house-chip {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #151c22;
+}
+
+[data-theme="vision-glass"] .house-chip.is-active {
+  background: rgba(0, 90, 140, 0.14);
+  border-color: var(--c-primary, #005a8c);
+  color: var(--c-primary, #005a8c);
+}
+
+.house-row-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 100%;
+  justify-content: space-between;
+}
+
+.house-assign-select {
+  color: var(--c-text, #e6f0ff);
+  background: rgba(10, 18, 32, 0.85);
+  border: 1px solid var(--c-blue, #4d9de0);
+  border-radius: 5px;
+  min-height: 30px;
+  padding: 0.15rem 0.45rem;
+  font-family: var(--mono-family, monospace);
+  font-size: 0.76rem;
+  max-width: 100%;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.house-assign-select option,
+.house-assign-select optgroup {
+  color: #0b1018;
+  background: #e8eef8;
+}
+
+[data-theme="vision-glass"] .house-assign-select {
+  background: rgba(255, 255, 255, 0.94);
+  color: #151c22;
+  border-color: var(--c-blue, #0369a1);
+}
+
+.house-empty {
+  padding: 0.65rem 0.75rem;
+  font-family: var(--mono-family, monospace);
+  font-size: 0.8rem;
+  color: var(--c-text-muted, #a3adc0);
+  background: var(--c-card-bg, rgba(18, 18, 26, 0.6));
+  border: 1px dashed var(--c-card-border, rgba(235, 148, 58, 0.3));
+  border-radius: 6px;
+}

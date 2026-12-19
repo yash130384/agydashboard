@@ -32,6 +32,7 @@ KNOWN_SERVICES = {
     "9router": {"name": "9Router", "subdomain": "ai", "port": 20128, "desc": "FREE AI Router & Token Saver"},
     "homeassistant": {"name": "Home Assistant", "subdomain": "ha", "port": 8123, "desc": "Open Source Home Automation"},
     "dashboard": {"name": "System Dashboard", "subdomain": "dash", "port": 5000, "desc": "LCARS System Dashboard"},
+    "dune": {"name": "Dune (1992)", "subdomain": "dune", "port": 8088, "desc": "Dune 1992 Arrakis Web Edition"},
 }
 
 
@@ -146,16 +147,29 @@ class UserService:
         except Exception:
             return False
 
+    AUDIT_LOG_MAX_ROWS = 1000
+
     def log_audit(self, username: str, event: str, target_service: str = "", ip: str = "", user_agent: str = "", details: str = ""):
         try:
             with self._lock, self._get_connection() as conn:
-                conn.execute(
+                cur = conn.execute(
                     """
                     INSERT INTO auth_audit_log (username, event, target_service, ip, user_agent, details)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (username, event, target_service, ip, user_agent, details),
                 )
+                # Periodische Retention: begrenzt auth_audit_log auf die neuesten 1.000 Zeilen
+                if cur.lastrowid and (cur.lastrowid % 50 == 0):
+                    conn.execute(
+                        """
+                        DELETE FROM auth_audit_log
+                        WHERE id NOT IN (
+                            SELECT id FROM auth_audit_log ORDER BY id DESC LIMIT ?
+                        )
+                        """,
+                        (self.AUDIT_LOG_MAX_ROWS,),
+                    )
                 conn.commit()
         except Exception as e:
             print(f"[WARN] UserService.log_audit Fehler: {e}", file=sys.stderr)

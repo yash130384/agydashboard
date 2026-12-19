@@ -13,11 +13,11 @@ Dashboard-Projekt. Antigravity nutzt dieses Verzeichnis als Workspace (Start mit
 
 ---
 
-# Architektur- & Implementierungsplan: Migration auf Cloudflare Named Tunnel (`pimmel.site`)
+# Architektur- & Implementierungsplan: Migration auf Cloudflare Named Tunnel (`dragonhouse.space`)
 
 ## 1. Zielsetzung & Übersicht
 
-Alle Cloudflare-Tunnel des `agydashboard` werden vollständig von unzuverlässigen, temporären `*.trycloudflare.com` Quick-Tunnels auf den offiziellen Named Tunnel **`pimmel-tunnel`** unter der Domain **`pimmel.site`** umgestellt.
+Alle Cloudflare-Tunnel des `agydashboard` werden vollständig von unzuverlässigen, temporären `*.trycloudflare.com` Quick-Tunnels auf den offiziellen Named Tunnel **`pimmel-tunnel`** unter der Domain **`dragonhouse.space`** umgestellt.
 
 ### Eckdaten der Infrastruktur
 | Komponente | Pfad / Bezeichner | Zweck / Konfiguration |
@@ -28,7 +28,7 @@ Alle Cloudflare-Tunnel des `agydashboard` werden vollständig von unzuverlässig
 | **Credentials Datei** | `/home/yash/.cloudflared/b5c7fa60-f43e-487e-bad6-70975ca93823.json` | Tunnel Auth Key |
 | **Cloudflared Binary** | `/home/yash/bin/cloudflared` | CLI & Tunnel Connector Binary |
 | **Systemd Service** | `cloudflared.service` (User Mode) | `systemctl --user restart cloudflared` |
-| **Basis-Domain** | `pimmel.site` | Offizielle Domain mit Cloudflare DNS & TLS |
+| **Basis-Domain** | `dragonhouse.space` | Offizielle Domain mit Cloudflare DNS & TLS |
 
 ---
 
@@ -38,13 +38,13 @@ Alle bekannten und primären Systemdienste erhalten prägnante Subdomains von 2 
 
 | Subdomain | Vollständige URL | Lokaler Port | Dienst / Prozess | Aktueller Status |
 |---|---|---|---|---|
-| **ha** | `https://ha.pimmel.site` | `8123` | Home Assistant Core (`hass`) | Bereits in `config.yml` & DNS aktiv |
-| **ai** | `https://ai.pimmel.site` | `20128` | 9Router AI Gateway (`next-server`) | Bereits in `config.yml` & DNS aktiv |
-| **dash** | `https://dash.pimmel.site` *(sowie `https://pimmel.site`)* | `5000` | agydashboard System Dashboard | `pimmel.site` aktiv; `dash` neu |
-| **cast** | `https://cast.pimmel.site` | `3000` | xdcc-load-cast / PulseCast (`node`) | Neu anzulegen |
-| **tele** | `https://tele.pimmel.site` | `8000` | TelemetryVault ACC Telemetry (`uvicorn`) | Neu anzulegen |
-| **mat** | `https://mat.pimmel.site` | `5580` | Python Matter Server (`matter-server`) | Neu anzulegen |
-| **head** | `https://head.pimmel.site` | `8787` | Headroom AI Context Compression | Neu anzulegen |
+| **ha** | `https://ha.dragonhouse.space` | `8123` | Home Assistant Core (`hass`) | Bereits in `config.yml` & DNS aktiv |
+| **ai** | `https://ai.dragonhouse.space` | `20128` | 9Router AI Gateway (`next-server`) | Bereits in `config.yml` & DNS aktiv |
+| **dash** | `https://dash.dragonhouse.space` *(sowie `https://dragonhouse.space`)* | `5000` | agydashboard System Dashboard | `dragonhouse.space` aktiv; `dash` neu |
+| **cast** | `https://cast.dragonhouse.space` | `3000` | xdcc-load-cast / PulseCast (`node`) | Neu anzulegen |
+| **tele** | `https://tele.dragonhouse.space` | `8000` | TelemetryVault ACC Telemetry (`uvicorn`) | Neu anzulegen |
+| **mat** | `https://mat.dragonhouse.space` | `5580` | Python Matter Server (`matter-server`) | Neu anzulegen |
+| **head** | `https://head.dragonhouse.space` | `8787` | Headroom AI Context Compression | Neu anzulegen |
 
 ---
 
@@ -57,7 +57,7 @@ flowchart TD
     A[WebserverScanner entdeckt LISTEN Port] --> B{Port in Filterliste? 22, 111, 5432...}
     B -- Ja --> C[Ignorieren]
     B -- Nein --> D{Bereits in config.yml / Static Map?}
-    D -- Ja --> E[Sofort https://subdomain.pimmel.site zurückgeben]
+    D -- Ja --> E[Sofort https://subdomain.dragonhouse.space zurückgeben]
     D -- Nein --> F[Auto-Generierung: Eindeutiges 2-4 Buchstaben Kürzel]
     F --> G[DNS CNAME erstellen via cloudflared route dns]
     G --> H[config.yml sperren & Ingress Rule vor 404 einfügen]
@@ -65,7 +65,7 @@ flowchart TD
     I -- Validierung OK --> J[systemctl --user restart cloudflared]
     I -- Fehler --> K[Backup config.yml.bak wiederherstellen & Warnung]
     J --> L[URL im Memory-Cache & UI-Chips aktualisieren]
-    E --> M[UI-Chip: CF: https://subdomain.pimmel.site]
+    E --> M[UI-Chip: CF: https://subdomain.dragonhouse.space]
     L --> M
 ```
 
@@ -85,7 +85,7 @@ Für neu gefundene Webdienste erzeugt die Funktion `generate_subdomain(port, pro
 ### 3.2 DNS-Provisionierung
 Für jedes neue Kürzel wird folgender Befehl ausgeführt:
 ```bash
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel <subdomain>.pimmel.site
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel <subdomain>.dragonhouse.space
 ```
 - `-f` (`--overwrite-dns`): Überschreibt eventuell verwaiste alte DNS-Records sicher.
 - Nutzt die existierenden Credentials in `/home/yash/.cloudflared/cert.pem`.
@@ -97,21 +97,21 @@ tunnel: b5c7fa60-f43e-487e-bad6-70975ca93823
 credentials-file: /home/yash/.cloudflared/b5c7fa60-f43e-487e-bad6-70975ca93823.json
 
 ingress:
-  - hostname: pimmel.site
+  - hostname: dragonhouse.space
     service: http://localhost:5000
-  - hostname: dash.pimmel.site
+  - hostname: dash.dragonhouse.space
     service: http://localhost:5000
-  - hostname: ha.pimmel.site
+  - hostname: ha.dragonhouse.space
     service: http://localhost:8123
-  - hostname: ai.pimmel.site
+  - hostname: ai.dragonhouse.space
     service: http://localhost:20128
-  - hostname: cast.pimmel.site
+  - hostname: cast.dragonhouse.space
     service: http://localhost:3000
-  - hostname: tele.pimmel.site
+  - hostname: tele.dragonhouse.space
     service: http://localhost:8000
-  - hostname: mat.pimmel.site
+  - hostname: mat.dragonhouse.space
     service: http://localhost:5580
-  - hostname: head.pimmel.site
+  - hostname: head.dragonhouse.space
     service: http://localhost:8787
   # [Dynamische Ingress-Regeln werden hier eingefügt]
   - service: http_status:404
@@ -156,43 +156,43 @@ Ein Mutex (`threading.Lock`) und ein kurzes Cooldown-Debouncing (3–5 Sekunden)
 ## 5. Änderungen im Detail (File by File)
 
 ### 5.1 `/home/yash/.cloudflared/config.yml`
-- Eintragen der 7 festen Services (`pimmel.site`, `dash`, `ha`, `ai`, `cast`, `tele`, `mat`, `head`).
+- Eintragen der 7 festen Services (`dragonhouse.space`, `dash`, `ha`, `ai`, `cast`, `tele`, `mat`, `head`).
 - Catch-All Regel `- service: http_status:404` am Ende sicherstellen.
 
 ### 5.2 DNS CNAMEs via Cloudflared CLI
 Ausführen der initialen Registrierungen:
 ```bash
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel dash.pimmel.site
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel cast.pimmel.site
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel tele.pimmel.site
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel mat.pimmel.site
-/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel head.pimmel.site
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel dash.dragonhouse.space
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel cast.dragonhouse.space
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel tele.dragonhouse.space
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel mat.dragonhouse.space
+/home/yash/bin/cloudflared tunnel route dns -f pimmel-tunnel head.dragonhouse.space
 ```
 
 ### 5.3 `/home/yash/Projects/agydashboard/app.py`
 1. **`SERVICE_REGISTRY`**:
    - Hinzufügen von `mat` (5580, `Matter Server`).
    - Vorkonfigurierte `cf_url`-Einträge:
-     - `dashboard` (5000): `https://dash.pimmel.site`
-     - `telemetry` (8000): `https://tele.pimmel.site`
-     - `xdcc` (3000): `https://cast.pimmel.site`
-     - `9router` (20128): `https://ai.pimmel.site`
-     - `headroom` (8787): `https://head.pimmel.site`
-     - `homeassistant` (8123): `https://ha.pimmel.site`
-     - `matter` (5580): `https://mat.pimmel.site`
+     - `dashboard` (5000): `https://dash.dragonhouse.space`
+     - `telemetry` (8000): `https://tele.dragonhouse.space`
+     - `xdcc` (3000): `https://cast.dragonhouse.space`
+     - `9router` (20128): `https://ai.dragonhouse.space`
+     - `headroom` (8787): `https://head.dragonhouse.space`
+     - `homeassistant` (8123): `https://ha.dragonhouse.space`
+     - `matter` (5580): `https://mat.dragonhouse.space`
 2. **Klasse `CloudflaredNamedTunnelManager`**:
-   - `get_url(port)`: Liest statische & dynamische Zuordnungen aus `config.yml` oder Cache (`https://<subdomain>.pimmel.site`).
+   - `get_url(port)`: Liest statische & dynamische Zuordnungen aus `config.yml` oder Cache (`https://<subdomain>.dragonhouse.space`).
    - `ensure_tunnel(port, process_name="", title="")`: Prüft `config.yml`, generiert Subdomain falls unbekannt, erstellt DNS-Eintrag, fügt Ingress-Regel ein, validiert & startet `cloudflared.service` neu.
    - `kill_legacy_quick_tunnels()`: Tötet laufende Quick-Tunnel-Prozesse beim Start.
    - `stop_tunnel(port)`: Entfernt Ingress-Regel optional bei Dienst-Beendigung oder belässt sie persistent.
 3. **`get_cloudflared_urls()`**:
-   - Gibt das Mapping aller Ports/Dienste auf ihre `https://<subdomain>.pimmel.site` URLs zurück.
+   - Gibt das Mapping aller Ports/Dienste auf ihre `https://<subdomain>.dragonhouse.space` URLs zurück.
 4. **`WebserverScanner.scan()` & `get_cloudflared_map()`**:
    - Verwendet direkt `cf_tunnel_manager.get_all_urls()` bzw. `ensure_tunnel(port)`.
    - Bereitstellung sauberer `cloudflared_url` Werte für alle erkannten Server.
 5. **UI-Chips & Templates**:
    - Jinja2-Template & JavaScript-Aktualisierung:
-     - Badge zeigt direkt den sauberen Link: `☁️ CF: https://<subdomain>.pimmel.site` (oder gekürzt `☁️ <subdomain>.pimmel.site`).
+     - Badge zeigt direkt den sauberen Link: `☁️ CF: https://<subdomain>.dragonhouse.space` (oder gekürzt `☁️ <subdomain>.dragonhouse.space`).
      - Kein Lade-Hänger mehr wegen fehlender Quick-Tunnel-Logs.
 
 ---
@@ -204,7 +204,7 @@ Ausführen der initialen Registrierungen:
 python3 -c "
 import socket
 for sub in ['dash', 'ha', 'ai', 'cast', 'tele', 'mat', 'head']:
-    host = f'{sub}.pimmel.site'
+    host = f'{sub}.dragonhouse.space'
     print(host, '->', socket.gethostbyname(host))
 "
 ```
@@ -225,12 +225,12 @@ ps aux | grep -E "cloudflared.*--url"               # Soll 0 Treffer liefern
 
 ### Schritt 4: End-to-End HTTP(S)-Aufrufe
 Prüfung der HTTPS-Routen von extern/über Cloudflare:
-- `https://dash.pimmel.site` -> HTTP 200 (agydashboard)
-- `https://ha.pimmel.site` -> Home Assistant Login
-- `https://ai.pimmel.site` -> 9Router Gateway
-- `https://cast.pimmel.site` -> PulseCast / XDCC
-- `https://tele.pimmel.site` -> TelemetryVault
-- `https://mat.pimmel.site` -> Matter Server
+- `https://dash.dragonhouse.space` -> HTTP 200 (agydashboard)
+- `https://ha.dragonhouse.space` -> Home Assistant Login
+- `https://ai.dragonhouse.space` -> 9Router Gateway
+- `https://cast.dragonhouse.space` -> PulseCast / XDCC
+- `https://tele.dragonhouse.space` -> TelemetryVault
+- `https://mat.dragonhouse.space` -> Matter Server
 
 ### Schritt 5: Dynamische Auto-Generierung testen
 Simulierter Testlauf: Starten eines Test-HTTP-Servers auf Port 8899:
@@ -243,8 +243,8 @@ python3 -m http.server 8899 &
 - Beenden des Test-Servers.
 
 ### Schritt 6: Dashboard-UI Verifikation
-Aufruf des Dashboards unter `http://localhost:5000` bzw. `https://dash.pimmel.site`:
-- Überprüfung der Chips in der LCARS Webserver-Liste: Jeder Server zeigt einen `☁️ CF: https://<subdomain>.pimmel.site` Chip, der per Klick die Seite öffnet.
+Aufruf des Dashboards unter `http://localhost:5000` bzw. `https://dash.dragonhouse.space`:
+- Überprüfung der Chips in der LCARS Webserver-Liste: Jeder Server zeigt einen `☁️ CF: https://<subdomain>.dragonhouse.space` Chip, der per Klick die Seite öffnet.
 
 ---
 
@@ -303,23 +303,23 @@ Aufruf des Dashboards unter `http://localhost:5000` bzw. `https://dash.pimmel.si
 
 ---
 
-# Architektur- & Implementierungsplan: Zentrale User-Verwaltung & Cloudflare-Zugangsabsicherung (*.pimmel.site)
+# Architektur- & Implementierungsplan: Zentrale User-Verwaltung & Cloudflare-Zugangsabsicherung (*.dragonhouse.space)
 
 ## 1. Zielsetzung & Geltungsbereich
 
-Dieser Architektur- und Umsetzungsplan definiert das Sicherheitsmodell, den Authentifizierungs-Flow, die Benutzeroberfläche und die technische Infrastruktur für eine zentrale Benutzerverwaltung sowie die Absicherung aller externen Zugriffe über den Cloudflare Named Tunnel (`*.pimmel.site`).
+Dieser Architektur- und Umsetzungsplan definiert das Sicherheitsmodell, den Authentifizierungs-Flow, die Benutzeroberfläche und die technische Infrastruktur für eine zentrale Benutzerverwaltung sowie die Absicherung aller externen Zugriffe über den Cloudflare Named Tunnel (`*.dragonhouse.space`).
 
 ### 1.1 Geltungsbereich (Scope-Matrix)
 | Dienst / Subdomain | Lokaler Port | Status / Schutzmaßnahme | Begründung / Verhalten |
 |---|---|---|---|
-| **ha.pimmel.site** | 8123 | **Direkter Durchgriff (Ungeschützt)** | Besitzt bereits ein eigenes, vollwertiges Authentifizierungssystem (Home Assistant Auth). Bleibt direkt in `config.yml` auf Port 8123 geroutet. |
-| **ai.pimmel.site** | 20128 | **Direkter Durchgriff (Ungeschützt)** | Besitzt eigenes Authentifizierungssystem (9Router Master Key / Auth). Bleibt direkt auf Port 20128 geroutet. |
-| **pimmel.site** / **dash.pimmel.site** | 5000 | **Dashboard & Login-Zentrale** | Enthält den öffentlichen LCARS Login-Bildschirm (`/login`), die zentralen Auth-APIs sowie die Admin-Oberfläche hinter Command-Code `0901`. |
-| **cast.pimmel.site** | 3000 | **GESCHÜTZT via Auth-Proxy** | PulseCast besitzt kein eigenes Multi-User-Login. Zugriff erfordert gültige LCARS-Session mit Berechtigung `pulsecast`. |
-| **tele.pimmel.site** | 8000 | **GESCHÜTZT via Auth-Proxy** | TelemetryVault ACC Telemetriedienst besitzt kein Login. Zugriff erfordert LCARS-Session mit Berechtigung `telemetryvault`. |
-| **mat.pimmel.site** | 5580 | **GESCHÜTZT via Auth-Proxy** | Matter Server Web-UI / WebSocket besitzt kein eigenes Login. Zugriff erfordert LCARS-Session mit Berechtigung `matter`. |
-| **head.pimmel.site** | 8787 | **GESCHÜTZT via Auth-Proxy** | Headroom AI Service besitzt kein Login. Zugriff erfordert LCARS-Session mit Berechtigung `headroom`. |
-| **port.pimmel.site** | 631 | **GESCHÜTZT via Auth-Proxy** | CUPS Druckerdienst Web-UI besitzt kein Internet-Login. Zugriff erfordert LCARS-Session mit Berechtigung `cups`. |
+| **ha.dragonhouse.space** | 8123 | **Direkter Durchgriff (Ungeschützt)** | Besitzt bereits ein eigenes, vollwertiges Authentifizierungssystem (Home Assistant Auth). Bleibt direkt in `config.yml` auf Port 8123 geroutet. |
+| **ai.dragonhouse.space** | 20128 | **Direkter Durchgriff (Ungeschützt)** | Besitzt eigenes Authentifizierungssystem (9Router Master Key / Auth). Bleibt direkt auf Port 20128 geroutet. |
+| **dragonhouse.space** / **dash.dragonhouse.space** | 5000 | **Dashboard & Login-Zentrale** | Enthält den öffentlichen LCARS Login-Bildschirm (`/login`), die zentralen Auth-APIs sowie die Admin-Oberfläche hinter Command-Code `0901`. |
+| **cast.dragonhouse.space** | 3000 | **GESCHÜTZT via Auth-Proxy** | PulseCast besitzt kein eigenes Multi-User-Login. Zugriff erfordert gültige LCARS-Session mit Berechtigung `pulsecast`. |
+| **tele.dragonhouse.space** | 8000 | **GESCHÜTZT via Auth-Proxy** | TelemetryVault ACC Telemetriedienst besitzt kein Login. Zugriff erfordert LCARS-Session mit Berechtigung `telemetryvault`. |
+| **mat.dragonhouse.space** | 5580 | **GESCHÜTZT via Auth-Proxy** | Matter Server Web-UI / WebSocket besitzt kein eigenes Login. Zugriff erfordert LCARS-Session mit Berechtigung `matter`. |
+| **head.dragonhouse.space** | 8787 | **GESCHÜTZT via Auth-Proxy** | Headroom AI Service besitzt kein Login. Zugriff erfordert LCARS-Session mit Berechtigung `headroom`. |
+| **port.dragonhouse.space** | 631 | **GESCHÜTZT via Auth-Proxy** | CUPS Druckerdienst Web-UI besitzt kein Internet-Login. Zugriff erfordert LCARS-Session mit Berechtigung `cups`. |
 | *Künftige Webdienste* | dynamisch | **GESCHÜTZT (Default)** | Automatisch erkannte Webdienste werden per Default über den Auth-Proxy abgesichert (Secure by Default). |
 
 ### 1.2 Netzwerk-Verhalten: LAN vs. WAN (Zero-Interference-Prinzip)
@@ -327,7 +327,7 @@ Dieser Architektur- und Umsetzungsplan definiert das Sicherheitsmodell, den Auth
   - Lokale Geräte im Heimnetzwerk (Smart TVs, lokale Browser, ACC Telemetrie-Clients, HA-Integrationen, Drucker) verbinden sich direkt mit den lokalen IP-Adressen und Ports (z.B. `http://192.168.31.169:3000` oder `http://localhost:8000`).
   - Diese Verbindungen laufen physisch nicht über Cloudflare und berühren den Auth-Proxy nicht.
   - **Ergebnis**: Absolut freier, latenzfreier und unauthentifizierter Zugriff im gesamten lokalen Netzwerk, exakt wie gefordert.
-- **Externer Zugriff (WAN / `*.pimmel.site`)**:
+- **Externer Zugriff (WAN / `*.dragonhouse.space`)**:
   - Alle externen Zugriffe treffen am Cloudflare Edge ein und werden über den Named Tunnel `pimmel-tunnel` (`cloudflared`) an den Host weitergeleitet.
   - Bei geschützten Subdomains leitet `cloudflared` den Traffic an den lokalen Auth-Reverse-Proxy (`127.0.0.1:5050`) weiter.
 
@@ -341,7 +341,7 @@ flowchart TD
         Client["Externer Browser / Client"]
     end
 
-    subgraph CloudflareEdge["Cloudflare Edge (*.pimmel.site)"]
+    subgraph CloudflareEdge["Cloudflare Edge (*.dragonhouse.space)"]
         CF["Cloudflare DNS & TLS Edge"]
     end
 
@@ -376,10 +376,10 @@ flowchart TD
     CF -->|Tunnel Stream| CFTunnel
 
     %% Ingress Routing
-    CFTunnel -->|ha.pimmel.site:8123| HA
-    CFTunnel -->|ai.pimmel.site:20128| AI
-    CFTunnel -->|dash.pimmel.site:5000| AgyDash
-    CFTunnel -->|pimmel.site:5000| AgyDash
+    CFTunnel -->|ha.dragonhouse.space:8123| HA
+    CFTunnel -->|ai.dragonhouse.space:20128| AI
+    CFTunnel -->|dash.dragonhouse.space:5000| AgyDash
+    CFTunnel -->|dragonhouse.space:5000| AgyDash
 
     CFTunnel -->|cast, tele, mat, head, port| AuthProxy
 
@@ -433,7 +433,7 @@ SUBDOMAIN_PORT_MAP = {
    - Handelt es sich um eine HTML-Browser-Anfrage (`Accept: text/html` oder GET auf Web-Ressource):
      ```http
      HTTP/1.1 302 Found
-     Location: https://dash.pimmel.site/login?return_to=https%3A%2F%2Fcast.pimmel.site%2Faktueller%2Fpfad
+     Location: https://dash.dragonhouse.space/login?return_to=https%3A%2F%2Fcast.dragonhouse.space%2Faktueller%2Fpfad
      Cache-Control: no-store, no-cache, must-revalidate
      ```
    - Handelt es sich um eine API/Fetch-Anfrage oder WebSocket-Handshake:
@@ -441,10 +441,10 @@ SUBDOMAIN_PORT_MAP = {
      HTTP/1.1 401 Unauthorized
      Content-Type: application/json
 
-     {"error": "Unauthorized", "login_url": "https://dash.pimmel.site/login"}
+     {"error": "Unauthorized", "login_url": "https://dash.dragonhouse.space/login"}
      ```
 4. **Fall 2: Gültige Session, aber fehlendes Service-Recht**:
-   - User hat z.B. nur Berechtigung für `["pulsecast"]`, ruft aber `mat.pimmel.site` (Matter) auf:
+   - User hat z.B. nur Berechtigung für `["pulsecast"]`, ruft aber `mat.dragonhouse.space` (Matter) auf:
    - Rückgabe von **HTTP 403 Forbidden** mit stilsicherer LCARS-Fehlerseite:
      ```html
      LCARS SICHERHEITSPROTOKOLL // ZUGRIFF VERWEIGERT
@@ -515,7 +515,7 @@ CREATE TABLE IF NOT EXISTS auth_audit_log (
 - **Token-Erzeugung**: 256-Bit Entropie via `secrets.token_urlsafe(32)`.
 - **Cookie-Attribute**:
   - `Name`: `lcars_session`
-  - `Domain`: `.pimmel.site` (Führender Punkt garantiert Subdomain-weites Senden an `cast.pimmel.site`, `tele.pimmel.site`, etc.)
+  - `Domain`: `.dragonhouse.space` (Führender Punkt garantiert Subdomain-weites Senden an `cast.dragonhouse.space`, `tele.dragonhouse.space`, etc.)
   - `Path`: `/`
   - `Secure`: `True` (Übertragung ausschließlich via HTTPS über Cloudflare)
   - `HttpOnly`: `True` (Nicht über clientseitiges JavaScript auslesbar, Schutz vor XSS)
@@ -540,18 +540,18 @@ sequenceDiagram
     participant DB as users.db (SQLite)
     participant App as Ziel-Dienst (z.B. Port 3000)
 
-    User->>CF: Aufruf https://cast.pimmel.site/downloads
-    CF->>Proxy: Ingress HTTP GET (Host: cast.pimmel.site, kein Cookie)
+    User->>CF: Aufruf https://cast.dragonhouse.space/downloads
+    CF->>Proxy: Ingress HTTP GET (Host: cast.dragonhouse.space, kein Cookie)
     Proxy->>Proxy: Prüfe Cookie 'lcars_session' -> FEHLT
-    Proxy-->>CF: 302 Redirect zu https://dash.pimmel.site/login?return_to=https://cast.pimmel.site/downloads
+    Proxy-->>CF: 302 Redirect zu https://dash.dragonhouse.space/login?return_to=https://cast.dragonhouse.space/downloads
     CF-->>User: 302 Found
-    User->>Dash: GET /login?return_to=https://cast.pimmel.site/downloads
+    User->>Dash: GET /login?return_to=https://cast.dragonhouse.space/downloads
     Dash-->>User: Rendert LCARS Login Terminal
     User->>Dash: POST /api/auth/login {user, pass, remember: true, return_to}
     Dash->>DB: Validiere Hash & erstelle Session
     DB-->>Dash: Session OK (Token: abc...)
-    Dash-->>User: Set-Cookie: lcars_session=abc...; Domain=.pimmel.site; Secure; HttpOnly<br>JSON {redirect_url: "https://cast.pimmel.site/downloads"}
-    User->>CF: Aufruf https://cast.pimmel.site/downloads (inkl. Cookie!)
+    Dash-->>User: Set-Cookie: lcars_session=abc...; Domain=.dragonhouse.space; Secure; HttpOnly<br>JSON {redirect_url: "https://cast.dragonhouse.space/downloads"}
+    User->>CF: Aufruf https://cast.dragonhouse.space/downloads (inkl. Cookie!)
     CF->>Proxy: Ingress HTTP GET (Cookie: lcars_session=abc...)
     Proxy->>DB: Validiere Token & prüfe Rechte für 'pulsecast'
     DB-->>Proxy: Valide & Berechtigt!
@@ -563,8 +563,8 @@ sequenceDiagram
 
 ### 5.2 Open-Redirect-Prävention
 Der Parameter `return_to` wird vor dem Setzen des Weiterleitungs-Ziels streng validiert:
-- Erlaubt sind ausschließlich URLs mit Hostname endend auf `.pimmel.site` (z.B. `https://cast.pimmel.site/*`) oder relative Pfade (z.B. `/`).
-- Alle anderen Domains (z.B. `evil.com`) werden strikt verworfen und durch `https://dash.pimmel.site/` ersetzt.
+- Erlaubt sind ausschließlich URLs mit Hostname endend auf `.dragonhouse.space` (z.B. `https://cast.dragonhouse.space/*`) oder relative Pfade (z.B. `/`).
+- Alle anderen Domains (z.B. `evil.com`) werden strikt verworfen und durch `https://dash.dragonhouse.space/` ersetzt.
 
 ---
 
@@ -591,11 +591,11 @@ Der Parameter `return_to` wird vor dem Setzen des Weiterleitungs-Ziels streng va
    - Initial-Passwort (mind. 6 Zeichen mit Sichtbarkeits-Toggle).
    - Berechtigungs-Matrix (Checkboxen):
      - `[ ] Alle Dienste (*)`
-     - `[ ] PulseCast (cast.pimmel.site - Media & Downloads)`
-     - `[ ] TelemetryVault (tele.pimmel.site - ACC Telemetrie)`
-     - `[ ] Matter Server (mat.pimmel.site - Smart Home)`
-     - `[ ] Headroom AI (head.pimmel.site - Context Engine)`
-     - `[ ] CUPS Druckerdienst (port.pimmel.site - Druckerverwaltung)`
+     - `[ ] PulseCast (cast.dragonhouse.space - Media & Downloads)`
+     - `[ ] TelemetryVault (tele.dragonhouse.space - ACC Telemetrie)`
+     - `[ ] Matter Server (mat.dragonhouse.space - Smart Home)`
+     - `[ ] Headroom AI (head.dragonhouse.space - Context Engine)`
+     - `[ ] CUPS Druckerdienst (port.dragonhouse.space - Druckerverwaltung)`
    - Notizfeld (z.B. "Familienmitglied", "Kollege").
 3. **LCARS Audit-Log Terminal**:
    - Live-Stream der letzten 25 Authentifizierungs- und Zugriffsereignisse inkl. Farbcodierung (Erfolg grün, Fehlversuche rot, Sperren gelb).
@@ -608,7 +608,7 @@ Der Parameter `return_to` wird vor dem Setzen des Weiterleitungs-Ziels streng va
 | Methode | Endpunkt | Beschreibung | Request Body | Response |
 |---|---|---|---|---|
 | `GET` | `/login` | Rendert LCARS Login-Oberfläche (oder Redirect falls eingeloggt) | - | HTML |
-| `POST` | `/api/auth/login` | Führt Login aus & setzt `.pimmel.site` Session-Cookie | `{"username", "password", "remember", "return_to"}` | `{"success": true, "redirect_url": "..."}` |
+| `POST` | `/api/auth/login` | Führt Login aus & setzt `.dragonhouse.space` Session-Cookie | `{"username", "password", "remember", "return_to"}` | `{"success": true, "redirect_url": "..."}` |
 | `POST` | `/api/auth/logout` | Löscht Session in DB & entfernt Cookie | - | `{"success": true}` |
 | `GET` | `/api/auth/me` | Gibt Profil und erlaubte Services des eingeloggten Nutzers zurück | Cookie | `{"authenticated": true, "user": {...}}` |
 
@@ -635,27 +635,27 @@ credentials-file: /home/cb/.cloudflared/b5c7fa60-f43e-487e-bad6-70975ca93823.jso
 
 ingress:
   # 1. Zentrale Dashboards & Login
-  - hostname: pimmel.site
+  - hostname: dragonhouse.space
     service: http://localhost:5000
-  - hostname: dash.pimmel.site
+  - hostname: dash.dragonhouse.space
     service: http://localhost:5000
 
   # 2. Direkter Durchgriff (Dienste mit eigenem Login)
-  - hostname: ha.pimmel.site
+  - hostname: ha.dragonhouse.space
     service: http://localhost:8123
-  - hostname: ai.pimmel.site
+  - hostname: ai.dragonhouse.space
     service: http://localhost:20128
 
   # 3. GESCHÜTZTE DIENSTE (Routing über zentralen LCARS Auth-Proxy auf Port 5050)
-  - hostname: cast.pimmel.site
+  - hostname: cast.dragonhouse.space
     service: http://localhost:5050
-  - hostname: tele.pimmel.site
+  - hostname: tele.dragonhouse.space
     service: http://localhost:5050
-  - hostname: mat.pimmel.site
+  - hostname: mat.dragonhouse.space
     service: http://localhost:5050
-  - hostname: head.pimmel.site
+  - hostname: head.dragonhouse.space
     service: http://localhost:5050
-  - hostname: port.pimmel.site
+  - hostname: port.dragonhouse.space
     service: http://localhost:5050
 
   # 4. Catch-All Fallback
@@ -671,7 +671,7 @@ ingress:
 ## 9. Risiken, Edge-Cases & Sicherheitsmaßnahmen
 
 1. **Cookie-Kollisionen mit Subdomains**:
-   - Das Cookie `lcars_session` gilt für `.pimmel.site`. Da Home Assistant (`ha`) und 9Router (`ai`) eigene Session-Cookies (`auth_token`, etc.) verwenden, stört das zusätzliche Cookie den Betrieb nicht.
+   - Das Cookie `lcars_session` gilt für `.dragonhouse.space`. Da Home Assistant (`ha`) und 9Router (`ai`) eigene Session-Cookies (`auth_token`, etc.) verwenden, stört das zusätzliche Cookie den Betrieb nicht.
 2. **WebSocket Keep-Alive & Timeouts**:
    - Matter Server (`mat`) und PulseCast nutzen WebSockets.
    - Nach Validierung des initialen HTTP-Handshakes schaltet der Proxy auf reines, transparentes TCP-Socket-Streaming um (`asyncio.gather(pipe(r1, w2), pipe(r2, w1))`), sodass keine vorzeitigen HTTP-Timeouts Verbindungen abbrechen.
@@ -703,7 +703,7 @@ ingress:
 ### Phase 3: Login-Flow & API-Endpunkte in `app.py`
 - Integration von `/login` mit LCARS-Benutzeroberfläche.
 - Endpunkte `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`.
-- Setzen des sicheren Cookies für `.pimmel.site`.
+- Setzen des sicheren Cookies für `.dragonhouse.space`.
 
 ### Phase 4: LCARS User-Verwaltung in `app.py` (Command Code 0901)
 - Freischaltung der User-Verwaltung im Bereich `CONFIG` nach Eingabe von `0901`.
@@ -1489,7 +1489,7 @@ function stopAllGeminiAudio() {
 | **Fehlende WebSocket-Bibliotheken** | `flask-sock` oder `websockets` nicht in `/usr/bin/python3` installiert | Automatischer Check und sichere Bereitstellung via `uv pip install --python /usr/bin/python3 --break-system-packages flask-sock websockets`. |
 | **API-Key Schutz** | API-Key könnte im Frontend exponiert werden | Der API-Key verbleibt **ausschließlich** serverseitig in `config.json`. Der Browser verbindet sich nur zum lokalen Dashboard-Endpunkt `/api/gemini-live/ws`. |
 | **Kein Fallback auf andere Modelle** | Gemini 3.8 Live meldet Überlastung oder Quota-Fehler | Anforderung strikt umgesetzt: Kein Modell-Fallback. Fehler wird transparent mit LCARS-Alarm im Terminal gemeldet. |
-| **Mikrofon-Berechtigung im Browser** | `getUserMedia` erfordert HTTPS oder localhost | Graceful Error Handling: Prüfung auf `window.isSecureContext`. Wenn über IP im LAN aufgerufen, LCARS-Hinweis auf `https://dash.pimmel.site` einblenden. |
+| **Mikrofon-Berechtigung im Browser** | `getUserMedia` erfordert HTTPS oder localhost | Graceful Error Handling: Prüfung auf `window.isSecureContext`. Wenn über IP im LAN aufgerufen, LCARS-Hinweis auf `https://dash.dragonhouse.space` einblenden. |
 | **Audio-Jitter & Knackser** | Netzwerk-Latenz führt zu ungleichmäßigen Chunks | Zeitgesteuertes AudioBuffer-Scheduling (`nextPlaybackTime = Math.max(now, nextPlaybackTime) + chunkDuration`) garantiert unterbrechungsfreie Wiedergabe. |
 | **Barge-In (User unterbricht KI)** | User spricht während das Modell noch Audio generiert | Sofortiges Abfangen des `interrupted: true` Events -> Aufruf von `stopAllGeminiAudio()` und Leeren der Wiedergabewarteschlange. |
 | **Python Multiline String Escaping** | `DASHBOARD_HTML` in `app.py` stolpert über `\/` in Javascript-Regex | Strikte Einhaltung der Escaping-Regeln: Keine unescaped `\/` in Strings oder Regex innerhalb von `app.py`. |
@@ -2063,7 +2063,7 @@ Wenn im `semi`-Modus ein aktiver Vorschlag vorliegt, blendet das Dashboard oberh
   
   💡 Begründung: Collins fällt wegen Oberschenkelverletzung aus. Williams projiziert 11.8 PTS gegen schwache Pass-Defense.
   
-  👉 Freigeben im Dashboard: https://dash.pimmel.site#fantasy
+  👉 Freigeben im Dashboard: https://dash.dragonhouse.space#fantasy
   ```
 - **Full-Modus Autonomer Vollzug**:
   ```text
@@ -2416,7 +2416,7 @@ if (instTbody && nrData.by_instance) {
 `sk-<machineId>-<6_stellige_zufallsfolge>-<8_stelliger_hexcode>` (z.B. `sk-a83b72936d0528ea-bud001-c841e921`).
 
 **Verfahren zur Key-Erstellung:**
-1. **Via Web-UI**: In `https://ai.pimmel.site` (bzw. `http://localhost:20128`) unter Menü **API Keys** -> **+ Add Key** die Namen vergeben:
+1. **Via Web-UI**: In `https://ai.dragonhouse.space` (bzw. `http://localhost:20128`) unter Menü **API Keys** -> **+ Add Key** die Namen vergeben:
    - `Bud`
    - `Terence`
    - `Jennifer`
@@ -2535,9 +2535,183 @@ kill $(cat /home/cb/bots/terence/data/gateway.pid 2>/dev/null) 2>/dev/null || tr
    systemctl --user status agydashboard.service
    ```
 4. **Browser-Test**:
-   - Aufruf von `https://dash.pimmel.site` (bzw. `http://localhost:5000`).
+   - Aufruf von `https://dash.dragonhouse.space` (bzw. `http://localhost:5000`).
    - Navigieren zu `KI-INFO`.
    - Sichtprüfung der neuen Kachel "9ROUTER INSTANZEN / VERURSACHER TOKEN-VERBRAUCH".
    - Prüfen, ob nach Test-Prompts an Bud oder Terence die Token und Kosten exakt der jeweiligen Instanz gutgeschrieben werden.
 
 
+
+---
+
+## Umsetzung HAUS-1
+
+### Geänderte & neu angelegte Dateien
+- `permissions_service.py`: Sektion `house` in `VALID_SECTIONS`, `SECTION_PARENT` (`personal`), `SECTION_CHILDREN["personal"]` und `DASHBOARD_CATEGORIES` ergänzt (nicht in `DEFAULT_LOCKED_SECTIONS`).
+- `house_routes.py` (neu): `register_house_routes(app, ha_service, is_section_authorized)` mit deterministischer HA-Geräte-Gruppierung inkl. Stem-Normalisierung (`_belegung`, `_temperatur`, `_batterie`, Duplikat-Suffixe), Sonder-Marker `solar`, deterministischem Raum-Raster-Auto-Layout (0,35 m Innenabstand) und atomarer Persistenz in `data/house_map_state.json`.
+- `app.py`: `ASSET_VERSION` von `"4"` auf `"5"` erhöht und `register_house_routes(app, ha_service, _is_section_authorized)` direkt nach `register_heating_routes` registriert.
+- `templates/index.html`: `static/css/house.css?v={{ asset_version }}` eingebunden, Nav-Pill `#btn-cat-house` in `#personal-subpillar` ergänzt sowie neue `<section class="lcars-section" id="section-house">` (Header, Ebenen-Toolbar, 2D-SVG-Planfläche `#houseSvg2d`, Rauminfo, Gerätesuche, zugewiesene & nicht zugewiesene Listen) vor `</main>` eingefügt.
+- `static/js/lcars_dashboard.js`: `CATEGORY_NAMES`, `switchCategory`, `personalCategories`, `personalSubSections`, `priorityOrder` und `visibilitychange`-Hook erweitert; alle `house*`-Variablen und eigenständigen Funktionen (`loadHouseData`, `renderHouseSvg`, `renderHouseList`, `handleHouseAssign`, `selectHouseLevel`, `setHouseEditMode`, Drag-&-Drop-Pointer-Handling, 30-s-Polling) sauber vor `bootDashboard()` ergänzt.
+- `static/css/house.css` (neu): Responsive Grid-Layout (`.house-workspace`), SVG-Styling für Räume/Treppenschraffur/Fenster/Eingang/Kompass/Marker/Edit-Modus, Kind-Farbvariablen, kompakte Listen-Zeilen, Chips und kontrastreiche Selects/Inputs für `classic` und `vision-glass`.
+
+### Neue Endpunkte
+- `GET /api/house/plan` – liefert `data/floorplan.json` (200 / 403 / 500).
+- `GET /api/house/rooms` – liefert flache Raumliste inkl. `level`, `rect`, `area`, `kind`, `assignable`, `color`.
+- `GET /api/house/devices` – liefert gruppierte Live-HA-Geräte inkl. `solar`, Positionen/Auto-Layout, `values`, `battery` und `counts` (`total`, `assigned`, `unassigned`).
+- `POST /api/house/assign` – weist ein Gerät einem zuweisbaren Raum zu (oder entfernt die Zuordnung bei `null`/`""`), löscht `x`/`y` (Auto-Layout greift) und schreibt atomar in `data/house_map_state.json`.
+- `POST /api/house/position` – klemmt `x`/`y` auf das Raumrechteck (0,10 m Innenabstand), rundet auf 0,05 m und speichert atomar.
+
+### Verifikation & Testausgaben
+1. `python3 -m py_compile app.py house_routes.py permissions_service.py` → `PY_COMPILE_OK` (Exit 0)
+2. `node --check static/js/lcars_dashboard.js` → `NODE_CHECK_OK` (Exit 0)
+3. `systemctl --user restart agydashboard.service` → `active`, `GET http://127.0.0.1:5000/` → `200`, `GET /static/css/house.css` → `200`
+4. `GET /api/house/plan` → `levels: 3`; `GET /api/house/rooms` → `rooms: 17, assignable: 14`
+5. `GET /api/house/devices` → `{'assigned': 13, 'total': 44, 'unassigned': 31} 44`, erste 8 IDs: `['esstisch', 'wohnzimmer', 'sensor_5', 'kuche', 'schlafzimmer', 'sensor_6', 'flur_oben', 'cleo']`
+6. Ungültige Requests:
+   - `POST /api/house/assign` (`device_id="gibtsnicht"`) → `404`
+   - `POST /api/house/assign` (`device_id="kuche", room="eg_treppe"`) → `400`
+   - `POST /api/house/position` unbekanntes Gerät → `404`, unzugewiesenes Gerät → `400`, nicht-numerisches `x` → `400`
+7. Round-Trip `solar` ohne Zustandsänderung:
+   - Ausgangswert: `dg_terrasse (2.6, 1.2)`
+   - `POST /api/house/assign` `{"device_id":"solar","room":"dg_terrasse"}` → `200` (`x: 2.33, y: 1.28`)
+   - `GET /api/house/devices` → `solar` in `dg_terrasse`
+   - `POST /api/house/position` `{"device_id":"solar","x":2.6,"y":1.2}` → `200` (`x: 2.6, y: 1.2`)
+   - `data/house_map_state.json` weiterhin valides JSON mit `solar: {'room': 'dg_terrasse', 'x': 2.6, 'y': 1.2}`
+8. HTML-Checks auf `GET /`: `section-house: 1`, `btn-cat-house: 1`, `house.css: 1`
+9. Funktionspositionen in `static/js/lcars_dashboard.js` (alle außerhalb/vor `bootDashboard()`):
+   - `13577: async function loadHouseData(force = false)`
+   - `13664: function setHouseEditMode(enabled)`
+   - `13716: function renderHouseSvg()`
+   - `13996: async function handleHouseAssign(deviceId, room)`
+   - `14230: function bootDashboard()`
+
+### Offene Punkte
+- 3D-Ansicht (Separater Folgeauftrag; Toolbar-Struktur mit `#houseBtn2d` und Arbeitsbereich sind dafür vorbereitet).
+- Optionale direkte Geräte-Steuerung (z. B. Licht/Switch schalten per Klick auf Marker) ist nicht Teil von HAUS-1 und kann bei Bedarf ergänzt werden.
+- Visuelle End-to-End-Prüfung von Drag-&-Drop im Browser für `classic` und `vision-glass`.
+
+---
+
+## Umsetzung HAUS-2
+
+### Geänderte Dateien
+- `templates/index.html`: Importmap für `three` (`/static/js/vendor/three.module.min.js`) und `three/addons/controls/OrbitControls.js` (`/static/js/vendor/OrbitControls.js`) im `<head>` direkt nach `chart.umd.min.js` eingefügt; `#houseBtn3d` neben `#houseBtn2d` (beide mit `onclick="setHouseView(...)"`), `#houseView3d` und Tooltip-Container `#house3dTip` in `#houseMapPane` ergänzt; Badge `#houseUiVersion` auf `UI v2 · 2D/3D` aktualisiert.
+- `static/css/house.css`: `.house-map-pane` auf `position: relative` gesetzt; Styling für `.house-view3d`, `.house-view3d canvas`, `.house-3d-tip` (inkl. `strong`, `.house-chip` und Kontrast-Absicherung für `vision-glass`) ergänzt.
+- `static/js/lcars_dashboard.js`: Top-Level-State `houseView` und `house3d` bei Zeile ~13415 ergänzt; Three.js-3D-Implementierung vollständig vor `bootDashboard()` integriert (`loadHouseThree`, `setHouseView`, `stopHouse3DRender`, `disposeHouse3D`, `house3dSignature`, `renderHouse3D` sowie Hilfsfunktionen für Raum-/Wand-/Treppen-/Terrassen-/Solar-Geometrien, Canvas-Label-Sprites, Raycasting-Hover-Tooltip per DOM/`textContent`, Klick-Auswahl mit `#houseRoomInfo`-Gerätedetails und Listen-Scroll, Resize-Observer/Retry und WebGL-Fallback); Integration in `switchCategory`, `loadHouseData`, `selectHouseLevel` und `setHouseEditMode`.
+- `app.py`: `ASSET_VERSION` von `"5"` auf `"6"` erhöht (Cache-Busting).
+
+### Neue Funktionen (alle vor `bootDashboard()` in `static/js/lcars_dashboard.js`)
+- `14552: async function loadHouseThree()`
+- `14566: function stopHouse3DRender()`
+- `14577: function disposeHouse3D()`
+- `14608: function house3dSignature()`
+- `14624: async function setHouseView(mode)`
+- `14659: async function renderHouse3D(retryAttempt = 0)`
+- `15006: function bootDashboard()`
+
+### Verifikation & Testausgaben
+1. `python3 -m py_compile app.py house_routes.py permissions_service.py` → `PY_COMPILE_OK` (Exit 0)
+   `node --check static/js/lcars_dashboard.js` → `NODE_CHECK_OK` (Exit 0)
+2. `systemctl --user restart agydashboard.service` → `active`
+   `GET http://127.0.0.1:5000/` → HTTP `200`
+3. HTML & Vendor-Checks auf `http://127.0.0.1:5000/`:
+   - `grep -c 'type="importmap"'` → `1`
+   - `grep -c 'houseView3d'` → `1`
+   - `grep -c 'houseBtn3d'` → `1`
+   - `GET /static/js/vendor/three.module.min.js` → HTTP `200`
+   - `GET /static/js/vendor/three.core.min.js` → HTTP `200`
+   - `GET /static/js/vendor/OrbitControls.js` → HTTP `200`
+   - Asset-Version & Badge: `house.css?v=6`, `UI v2 · 2D/3D`
+4. Funktionspositionen (`grep -n`): alle 5 3D-Kernfunktionen (Zeilen 14552–14659) liegen vor `bootDashboard()` (Zeile 15006).
+5. Regressionstest `/api/house/assign` & `/api/house/devices`:
+   - `POST /api/house/assign` `{"device_id":"solar","room":"dg_terrasse"}` → HTTP `200` (`{"device_id":"solar","ok":true,"room":"dg_terrasse","x":2.33,"y":1.28}`)
+   - `GET /api/house/devices` → `solar` hat `room=dg_terrasse` (`2.33, 1.28`)
+   - Gespeicherte Solar-Position danach per `POST /api/house/position` wieder auf `(2.6, 1.2)` (HTTP `200`) zurückgestellt.
+
+### Offene Punkte
+- Visuelle End-to-End-Prüfung der 3D-Szene (OrbitControls, Hover-Tooltip, Klick-Highlighting, Ebenenwechsel EG/OG/DG und Solar-Ausrichtung SSW) im Browser für `classic` und `vision-glass`.
+- Optionale direkte Geräte-Steuerung aus der 2D-/3D-Ansicht heraus (nicht Teil von HAUS-2).
+
+---
+
+## Umsetzung HAUS-3A
+
+### Vermessung & Datenmodell (`data/floorplan.json`, Schema 2)
+- **Grundlage**: Originalfotos `data/floorplans_src/{eg,og,dg}.jpg` (Maßstabsbalken 0–2 m + Wohnflächentabelle) und kontrastverstärkte Grundriss-Zuschnitte `data/floorplans_src/{eg,og,dg}_plan_bw.jpg`.
+- **Einheitliches Haus-Koordinatensystem**: Ursprung links oben an `outline`, `x` nach rechts, `y` nach unten, Plan-oben = SSW (`202,5°`).
+  - `footprint`: `width = 4.67 m` (Außenbreite über alle drei Ebenen), `depth = 11.06 m` (aus den Maßketten abgeleitet: EG `6,85 + 0,24 + 3,535 = 10,625 m` und OG `3,075 + 0,15 + 2,93 + 0,15 + 1,67 + 0,10 + 2,55 = 10,625 m` lichte Tiefe zzgl. 2× `0,22 m` Außenwand).
+  - `walls`: `{"outer": 0.22, "inner": 0.10}` (15-cm- und 24-cm-Innenwände laut Plan durch entsprechende Polygon-Abstände abgebildet).
+  - `dg` `outline`: endet bei `y = 10,07 m` an der gedämmten Kniestockwand (unbeheizter roter Dachstreifen unten entfällt); Dachterrasse oben innerhalb `outline`.
+- **Maßstab (`px_per_m` in `*_plan_bw.jpg`) & Elemente je Ebene**:
+  - **EG (`eg_plan_bw.jpg`)**: `184.2 px/m` — 6 Räume (`eg_wohnen`, `eg_ab`, `eg_diele`, `eg_wc`, `eg_technik`, `eg_kuche`), 3 Türen (`d_eg_eingang`, `d_eg_wohnen`, `d_eg_wc`; Durchgang Wohnen–Küche im Plan offen ohne Türblatt), 4 Fenster (`w_eg_wohnen_top` bodentief, `w_eg_wohnen_right`, `w_eg_wc_bottom`, `w_eg_kuche_bottom`), 1 Treppe (`s_eg` in `eg_diele`, 10 Stufen, aufwärts).
+  - **OG (`og_plan_bw.jpg`)**: `178.6 px/m` — 5 Räume (`og_eltern`, `og_flur`, `og_bad`, `og_hwr` inkl. rechtem Schacht-Ausschnitt, `og_kind`), 4 Türen (`d_og_eltern`, `d_og_bad`, `d_og_hwr`, `d_og_kind`), 3 Fenster (`w_og_eltern_top`, `w_og_bad_right`, `w_og_kind_bottom`), 1 Treppe (`s_og` in `og_flur`, 15 Stufen, aufwärts).
+  - **DG (`dg_plan_bw.jpg`)**: `192.5 px/m` — 4 Räume (`dg_terrasse` mit `area_note: "5,97 m² (1/2 angerechnet)"`, `dg_studio` L-förmig inkl. linkem 2,17-m-Bereich, `dg_keller` rechts 2,40 m laut Plan, `dg_technik` `HZG · SP` an der rechten Wand ausgeklinkt), 2 Türen (`d_dg_terrasse`, `d_dg_keller`), 2 Fenster (`w_dg_studio_terrace` bodentief in der Terrassenfassade, `w_dg_studio_right`), 1 Treppe (`s_dg` in `dg_studio`, 8 Stufen, abwärts).
+- **Flächenvergleich Polygon vs. Broschürentabelle** (alle 13 Wohnflächen-Räume innerhalb ±15 %):
+  - EG: `eg_wohnen` 25,68 vs. 28,68 m² (-10,5 %), `eg_ab` 1,50 vs. 1,50 m² (+0,1 %), `eg_diele` 7,09 vs. 6,57 m² (+7,9 %), `eg_wc` 1,64 vs. 1,60 m² (+2,4 %), `eg_kuche` 6,25 vs. 7,15 m² (-12,6 %).
+  - OG: `og_eltern` 12,99 vs. 14,36 m² (-9,6 %), `og_flur` 8,55 vs. 7,52 m² (+13,7 %; Broschüre zieht Treppenöffnung nach WoFlV ab, Polygon schließt `s_og` ein), `og_bad` 6,83 vs. 7,03 m² (-2,9 %), `og_hwr` 3,56 vs. 3,70 m² (-3,8 %), `og_kind` 10,79 vs. 11,91 m² (-9,4 %).
+  - DG: `dg_terrasse` 10,83 vs. 11,94 m² (-9,3 %), `dg_studio` 22,04 vs. 20,68 m² (+6,6 %), `dg_keller` 5,09 vs. 5,73 m² (-11,2 %).
+  - Pseudo-Treppenräume (`eg_treppe`, `dg_treppe`) entfernt.
+
+### Geänderte & neu angelegte Dateien
+- `data/floorplan.json`: komplett auf Schema 2 mit vermessenen Polygonen, `bbox`, `outline`, `walls`, `doors`, `windows`, `stairs` und `trace` umgestellt.
+- `tools/validate_floorplan.py` (neu): Stdlib-Validator für alle 6 Prüfregeln (Inklusion in `outline`, Überlappungsfreiheit, Flächenabweichung ≤ 15 %, Tür-/Fenster-/Treppen-Geometrie, Mindestanzahlen, Pflicht-IDs).
+- `house_routes.py`: `/api/house/rooms` liefert `polygon` und `bbox` (statt `rect`); polygonbasiertes Auto-Layout (`_compute_room_auto_positions` + `_pull_point_into_polygon`) und Punkt-in-Polygon-Positionierung mit binärer Suche Richtung Schwerpunkt (0,10 m Randabstand, 0,05-m-Raster) in `POST /api/house/position`.
+- `static/js/lcars_dashboard.js`: 2D-Renderer `renderHouseSvg()` (vor `bootDashboard()`, 3D-Code unberührt) auf `<polygon>`-Räume, sichtbare Außen-/Innenwände (`house-wall-outline`, `house-wall-inner`, `house-wall-fill`), Türen mit Wandlücke/Blatt/Viertelkreis-Schwenkbogen, Doppel-Cyan-Fenster, Treppen mit Tritten/Pfeil/`AUF`/`AB`, Flächenschwerpunkt-Labels, `.house-lamp`-Leuchtenindikator für `kind === "light"` sowie Polygon-Hit-Test/Clamping beim Edit-Drag umgestellt.
+- `static/css/house.css`: Regeln für `.house-wall-outline`, `.house-wall-inner`, `.house-wall-fill`, `.house-room-underlay`, `.house-room-poly`, `.house-door`, `.house-door-gap`, `.house-door-leaf`, `.house-door-arc`, `.house-window`, `.house-window-gap`, `.house-window-glass`, `.house-stair-tread`, `.house-stair-arrow`, `.house-stair-label` und `.house-lamp` (inkl. Vision-Glass-Overrides).
+- `app.py`: `ASSET_VERSION` von `"8"` auf `"9"` erhöht.
+
+### Verifikation & Testausgaben
+1. `python3 -m py_compile app.py house_routes.py permissions_service.py` → `PY_COMPILE_OK` (Exit 0)
+   `node --check static/js/lcars_dashboard.js` → `NODE_CHECK_OK` (Exit 0)
+   `python3 tools/validate_floorplan.py` → `OK 3 Ebenen, 15 Räume, 9 Türen, 9 Fenster, 3 Treppen` (Exit 0)
+2. `systemctl --user restart agydashboard.service` → `active`, `GET /` → HTTP `200`, `GET /api/house/plan` → `2 3 15 9 9 3`
+3. `GET /api/house/devices` → `counts: {'assigned': 14, 'total': 38, 'unassigned': 24}` (alle 14 zugeordneten Geräte liegen innerhalb ihres Raum-Polygons; `GET /api/house/rooms` liefert 15 Räume ohne `eg_treppe`/`dg_treppe`)
+4. Round-Trip: `POST /api/house/position` (`solar` `2.6, 1.2`) → `200`; `POST /api/house/assign` (`solar` → `dg_studio`) → `200`; Clamp-Test außerhalb L-Polygon `(3.5, 8.5)` → `200` `(2.65, 6.9)` innerhalb `dg_studio`; Rückzuordnung auf `dg_terrasse` + Position `(2.6, 1.2)` → `200`; Endzustand `solar = {'room': 'dg_terrasse', 'x': 2.6, 'y': 1.2}`.
+5. HTML-Check: `grep -c 'houseSvg2d'` = `1`, Asset-Version `house.css?v=9`.
+6. Funktionspositionen: `13900: function renderHouseSvg()`, `15390: function bootDashboard()` (einmalig, `renderHouseSvg` vor `bootDashboard`).
+
+
+---
+
+## Umsetzung HAUS-3B
+
+### Blender-3D-Generator & GLB-Modell
+- `tools/build_house_glb.py` (neu): Blender-5.3-Python-Script (nur `bpy`, `bmesh`, `mathutils`, `json`, `sys`, `os`, `math`, `struct`), das `data/floorplan.json` (Schema 2) in ein Y-up-GLB (`static/models/house.glb`) überführt:
+  - Koordinaten: Plan `(x, y)` → Blender `(x, -y, z)` in Metern; bei GLB-Export (`export_yup=True`) entspricht dies Three.js `(plan_x, höhe, plan_y)`.
+  - Ebenen-Stapel in Z: `EG` `0.00 m`, `OG` `2.85 m`, `DG` `5.70 m` (`z_off += wall_height + 0.25`), organisiert in Kollektionen `House` → `EG`, `OG`, `DG`.
+  - Wände (`<PRÄFIX>_walls`): Extrudierte `outline` abzüglich aller Raum-Prismen (inkl. Außenwand-Freischnitt an der offenen Dachterrasse und triangulierter nicht-konvexer Polygone wie `eg_wohnen`, `eg_diele`, `og_hwr`, `dg_studio`, `dg_keller`) sowie zweitem Boolean-Difference (`EXACT` mit Fallback `MANIFOLD`) für alle Tür- und Fensteröffnungen; Material `wall` (`#c3cad6`).
+  - Brüstung (`DG_parapet`): 0,85 m hohe, 0,22 m tiefe Parapet-Balken entlang der offenen Außenkanten der Dachterrasse (`dg_terrasse`).
+  - Türen (`<PRÄFIX>_door_<id>`): 9 Türblätter (0,045 m dick, 2,0 m hoch, Material `door` `#b98a56`), jeweils 80° um das konfigurierte Scharnier (`hinge`) in den Zielraum (`swing`) geöffnet.
+  - Fenster (`<PRÄFIX>_glass_<id>`): 9 Glasscheiben (0,02 m dick, Material `glass` `#a9d6f5`, Alpha `0.30`, `BLEND`, Roughness `0.05`).
+  - Böden (`<PRÄFIX>_floor_<room_id>`): 15 Raum-Prismen (Dicke 0,06 m, Oberkante `z_off`, Raumfarben bzw. `floor_outdoor` `#8a6a4a` für `dg_terrasse`).
+  - Treppen (`<PRÄFIX>_stairs_<id>`): 3 Stufen-Meshes (`s_eg`, `s_og` aufwärts; `s_dg` spiegelbildlich abwärts innerhalb des Treppenpolygons), Material `stair` (`#7f8ea3`).
+  - Integrierte Selbstprüfung (GLB-Magic, Dateigröße 20 KB–5 MB, 3 Ebenen-Präfixe, Node-Zahlen für Wände/Böden/Türen/Glas/Treppen, Non-Zero-Exit bei Fehlern).
+- `tools/build_house_glb.sh` (neu, ausführbar): Wrapper zum Aufruf von `/usr/bin/blender -b --factory-startup` mit bereinigter Python-Umgebung (`env -u PYTHONPATH -u PYTHONHOME -u VIRTUAL_ENV PATH=/usr/bin:/bin`).
+- `static/models/house.glb` (neu): Generiertes 3D-Modell (107.932 Bytes / 105,4 KB, 40 GLB-Nodes, 1.806 Dreiecke).
+
+### Frontend- & Backend-Anpassungen
+- `templates/index.html`: Importmap um `"three/addons/": "/static/js/vendor/addons/"` erweitert (für `GLTFLoader.js` und relatives `../utils/BufferGeometryUtils.js`).
+- `app.py`: `ASSET_VERSION` von `"9"` auf `"10"` erhöht; `/static/models/house.glb` wird direkt über Flasks Static-Handler mit `Content-Type: model/gltf-binary` ausgeliefert.
+- `static/js/lcars_dashboard.js` (alle Funktionen eigenständig vor `bootDashboard()`):
+  - `loadHouseThree()` lädt zusätzlich `three/addons/loaders/GLTFLoader.js` in `house3d.GLTFLoader`.
+  - `_house3dLoadGLB()` lädt `/static/models/house.glb` einmalig mit geteiltem `house3d.glbLoading`-Promise und cached `house3d.glbRoot`; bei Ladefehler Status `3D-MODELL FEHLT` (2D bleibt bedienbar).
+  - `renderHouse3D()` entfernt den alten prozeduralen Raum-/Wand-/Boden-/Treppenbau, schaltet Sichtbarkeit im GLB je Ebene über Präfix `EG_`/`OG_`/`DG_` (Container bleiben sichtbar), berechnet die Bounding-Box gezielt über sichtbare Meshes (`levelBaseY = box.min.y + 0.06`), positioniert die Kamera von der Terrassen-/SSW-Seite nur bei Ebenen-/Größenwechsel (`camKey = houseLevel + ':' + Math.round(radius * 100)`), hebt Marker, Raum-Labels und die Solar-Anlage auf `levelBaseY` an und beschränkt Raycasting auf `house3d.markerRoot`.
+  - Beleuchtung: Für jedes Gerät mit `kind === 'light'` wird eine Deckenleuchte (Zylinder r=0,14, h=0,04 bei `levelBaseY + wallHeight - 0.06`, `#d9b26a`, emissive `#ffd28a`, Intensität `1.6` an / `0.12` aus) erzeugt; bis zu maximal 4 aktive Lichter pro Ebene erhalten zusätzlich ein warmes `THREE.PointLight(0xffd08a, 5.0, 5.5, 2.0)`. Das 💡-Symbol bleibt im Marker-Label erhalten.
+  - `disposeHouse3D()` gibt nur Overlay-Geometrien/-Materialien/-Texturen frei und löst `glbRoot` aus der Szene, ohne den GLB-Cache zu zerstören.
+
+### Verifikation & Testausgaben
+1. `bash tools/build_house_glb.sh` → Exit `0`:
+   `[build_house_glb] OK: 3 Ebenen (EG,OG,DG), 40 Objekte (40 GLB-Nodes), 1806 Dreiecke, Böden=15, Türen=9, Glas=9, Treppen=3, Größe=107932 Bytes (105.4 KB) -> static/models/house.glb`
+2. Stdlib-GLB-Parse: `GLB_PARSE_OK magic=glTF ver=2 bytes=107932 nodes=40 floors=15 doors=9 glass=9 stairs=3` (inkl. `EG_walls`, `OG_walls`, `DG_walls`, `DG_parapet`, `DG_floor_dg_terrasse`, `EG_glass_w_eg_wohnen_top`, `EG_door_d_eg_eingang` und je Ebene 1× `_stairs_`).
+3. `python3 -m py_compile app.py house_routes.py permissions_service.py` → `PY_COMPILE_OK`; `node --check static/js/lcars_dashboard.js` → `NODE_CHECK_OK`.
+4. `systemctl --user restart agydashboard.service` → `active`; `GET /` → `200`; `GET /static/models/house.glb` → `200 model/gltf-binary` (107.932 Bytes); `GLTFLoader.js` & `BufferGeometryUtils.js` → `200`.
+5. HTML & Funktionsreihenfolge: `three/addons/` = `1`, `importmap` = `1`, `house.css?v=10`; Positionen in `static/js/lcars_dashboard.js`:
+   - `14918: async function loadHouseThree()`
+   - `14934: async function _house3dLoadGLB()`
+   - `15020: function disposeHouse3D()`
+   - `15043: async function setHouseView(mode)`
+   - `15078: async function renderHouse3D(retryAttempt = 0)`
+   - `15394: function bootDashboard()` (einmalig)
+6. Regression & Holdout:
+   - `python3 tools/validate_floorplan.py` → `OK 3 Ebenen, 15 Räume, 9 Türen, 9 Fenster, 3 Treppen` (Exit `0`)
+   - `python3 ~/.hermes/cache/scratch/test_house_v2_live.py` → `160/160 Checks bestanden` (Exit `0`)

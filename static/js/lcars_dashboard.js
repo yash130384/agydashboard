@@ -1,9 +1,14 @@
   var historyChart = null;
+  var sysAiTimelineChart = null;
   var hermesChart = null;
   var nineRouterTimelineChart = null;
   var nineRouterModelChart = null;
   var currentNineRouterData = initialStats?.nine_router || null;
-  var activeRange = '1h';
+  var currentNineRouterOrigin = initialStats?.nine_router_origin || null;
+  var currentRoutellm = initialStats?.routellm || null;
+  var nrOriginSortField = 'cost';
+  var nrOriginSortDir = -1;
+  var activeRange = '30m';
   var currentHistorySamples = initialStats?.history_samples || [];
   var visibleDatasets = [true, true, true, false]; // 0: Temp, 1: CPU, 2: Throttle, 3: RAM
   var currentCategory = 'system';
@@ -250,16 +255,20 @@
     'ide': 'GOOGLE ANTIGRAVITY // ENTWICKLUNGSUMGEBUNG',
     'agents': 'LCARS SUBRAUM COMM-LINK // KI-AGENTEN',
     'ai-info': 'KI-INFO // 9ROUTER & NEURAL TELEMETRIE',
+    'db': 'KI-INFO // 9ROUTER & NEURAL TELEMETRIE',
     'config': 'SYSTEM CONFIG & FARBMODI',
     'fantasy': 'ESPN FANTASY FOOTBALL // INCOMPLETE PASS',
     'personal': 'LCARS PERSÖNLICHER BEREICH // ÜBERSICHT',
     'solar': 'LCARS ENERGIE-MANAGEMENT // BALKONSOLAR',
+    'heating': 'HEIZUNG // KASA THERMOSTATE',
+    'house': 'HAUS // GRUNDRISS & GERÄTE',
     'homeassistant': 'LCARS HAUSSTEUERUNG // HOME ASSISTANT',
     'cycle': 'LCARS BIO-TELEMETRIE // PARTNERINNEN-ZYKLUS',
     'pulsecast': 'LCARS PULSECAST // MEDIA & DOWNLOAD HUB',
-    'gemini_live': 'LCARS SUBRAUM COMM // CACTUS NEEDLE 3',
     'devteam': 'DEV-TEAM // KANBAN WORKFLOW ENGINE',
-    'knowledge': 'LCARS WISSENSDATENBANK // QA, REVIEWS & ADRS'
+    'knowledge': 'LCARS WISSENSDATENBANK // QA, REVIEWS & ADRS',
+    'files': 'LCARS DATEI-EXPLORER // FESTPLATTEN & PAPIERKORB',
+    'media': 'LCARS PRIVAT-MEDIEN // FOTOS & GOPRO, NUR VORMERKEN'
   };
 
   let aiNavExpanded = false;
@@ -284,7 +293,7 @@
       if (typeof isUserAllowedSection === 'function' && isUserAllowedSection('ai')) {
         switchCategory('ai');
       } else {
-        const aiSubs = ['9router', 'hermes', 'ide', 'ai-info', 'gemini_live'];
+        const aiSubs = ['ai-info'];
         const first = aiSubs.find(s => isUserAllowedSection(s));
         if (first) switchCategory(first);
       }
@@ -343,7 +352,7 @@
       if (typeof isUserAllowedSection === 'function' && isUserAllowedSection('personal')) {
         switchCategory('personal');
       } else {
-        const persSubs = ['fantasy', 'solar', 'homeassistant', 'cycle', 'pulsecast'];
+        const persSubs = ['fantasy', 'solar'];
         const first = persSubs.find(s => isUserAllowedSection(s));
         if (first) switchCategory(first);
       }
@@ -436,22 +445,14 @@
       console.warn('Personal Cycle overview error:', e);
     }
 
-    try {
-      const resp = await fetch('/api/pulsecast/downloads');
-      if (resp.ok) {
-        const d = await resp.json();
-        const active = (d.downloads || []).filter(dl => dl.status === 'downloading' || dl.status === 'running').length;
-        const dlEl = document.getElementById('personalPulsecastDownloads');
-        if (dlEl) dlEl.textContent = active + ' aktiv (' + (d.downloads || []).length + ' gesamt)';
-      }
-    } catch (e) {
-      console.warn('Personal PulseCast overview error:', e);
-    }
   }
 
   function switchCategory(catId, skipHistory = false) {
     if (catId === 'agents') {
       catId = '9router';
+    }
+    if (catId === 'db') {
+      catId = 'ai-info';
     }
 
     if (typeof isUserAllowedSection === 'function' && !isUserAllowedSection(catId)) {
@@ -468,14 +469,18 @@
     if (catId !== 'pulsecast' && typeof stopPulsecastPolling === 'function') {
       stopPulsecastPolling();
     }
-    if (catId !== 'gemini_live' && typeof stopSubspaceLiveAudio === 'function') {
-      stopSubspaceLiveAudio();
+    if (catId !== 'heating' && typeof stopHeatingPolling === 'function') {
+      stopHeatingPolling();
+    }
+    if (catId !== 'house') {
+      if (typeof stopHousePolling === 'function') stopHousePolling();
+      if (typeof stopHouse3DRender === 'function') stopHouse3DRender();
     }
 
     playLcarsBeep(980, 1400);
     currentCategory = catId;
 
-    const aiCategories = ['ai', '9router', 'hermes', 'ide', 'agents', 'ai-info', 'gemini_live'];
+    const aiCategories = ['ai', '9router', 'hermes', 'ide', 'agents', 'ai-info', 'db'];
     const aiBtn = document.getElementById('btn-cat-ai');
     if (aiCategories.includes(catId)) {
       toggleAiNav(true);
@@ -495,7 +500,7 @@
       }
     }
 
-    const personalCategories = ['personal', 'fantasy', 'solar', 'homeassistant', 'cycle', 'pulsecast'];
+    const personalCategories = ['personal', 'fantasy', 'solar', 'heating', 'house', 'homeassistant', 'cycle'];
     const personalBtn = document.getElementById('btn-cat-personal');
     if (personalCategories.includes(catId)) {
       togglePersonalNav(true);
@@ -547,20 +552,27 @@
         } else {
           initHistoryChart();
         }
+        if (sysAiTimelineChart) {
+          sysAiTimelineChart.resize();
+          sysAiTimelineChart.update('none');
+        }
       }, 60);
     }
     if (catId === 'services') {
       if (latestDiscoveredServers && latestDiscoveredServers.length > 0) {
         updateServicesCards(latestDiscoveredServers);
       }
+      fetchServicesTelemetry(false);
     }
     if (catId === 'ai') {
+      fetchAiTelemetry(false);
       setTimeout(() => {
         initAiOverview();
       }, 60);
     }
     if (catId === '9router') {
       activeAgentSubgroup = '9router';
+      fetchAiTelemetry(false);
       setTimeout(() => {
         loadChatModels();
         const inp = document.getElementById('lcarsChatInput');
@@ -569,6 +581,7 @@
     }
     if (catId === 'hermes') {
       activeAgentSubgroup = 'hermes';
+      fetchAiTelemetry(false);
       setTimeout(() => {
         loadHermesProfiles();
         const inp = document.getElementById('hermesChatInput');
@@ -577,17 +590,31 @@
     }
     if (catId === 'ide') {
       activeAgentSubgroup = 'ide';
+      fetchAiTelemetry(false);
       setTimeout(() => {
         loadIdeConfig();
       }, 60);
     }
     if (catId === 'ai-info') {
+      fetchAiTelemetry(false);
       setTimeout(() => {
         initNineRouterCharts();
         initHermesChart();
+        if (currentRoutellm) {
+          renderRoutellmStats(currentRoutellm);
+        } else {
+          fetchRoutellmStats();
+        }
+        if (currentNineRouterOrigin) {
+          renderNineRouterOrigin(currentNineRouterOrigin);
+          setupNineRouterOriginSorting();
+        } else {
+          fetchNineRouterTokenOrigin();
+        }
       }, 60);
     }
     if (catId === 'fantasy') {
+      startFantasyAutoRefresh();
       setTimeout(() => {
         fantasyCountdownSeconds = 30;
         updateFantasyCountdownUI();
@@ -600,13 +627,48 @@
       }, 60);
     }
     if (catId === 'solar') {
+      startSolarAutoRefresh();
       setTimeout(() => {
         solarCountdownSeconds = 15;
         updateSolarCountdownUI();
         loadSolarData(false);
+        if (typeof loadSolarHistory === 'function') {
+          loadSolarHistory(currentSolarHistoryPeriod || 'day');
+        }
+      }, 60);
+    }
+    if (catId === 'heating') {
+      if (typeof startHeatingPolling === 'function') {
+        startHeatingPolling();
+      }
+      setTimeout(() => {
+        if (typeof loadHeatingThermostats === 'function') {
+          loadHeatingThermostats();
+        }
+        if (typeof loadHeatingHistory === 'function') {
+          loadHeatingHistory(currentHeatingHours || 24);
+        }
+      }, 60);
+    }
+    if (catId === 'house') {
+      if (typeof startHousePolling === 'function') {
+        startHousePolling();
+      }
+      setTimeout(() => {
+        if (typeof loadHouseData === 'function') {
+          loadHouseData(false);
+        }
+        if (houseView === '3d' && typeof renderHouse3D === 'function') {
+          renderHouse3D();
+        }
       }, 60);
     }
     if (catId === 'homeassistant') {
+      if (!window.__lcarsHaConfigChecked) {
+        window.__lcarsHaConfigChecked = true;
+        checkHomeAssistantConfig();
+      }
+      startHaAutoRefresh();
       setTimeout(() => {
         haCountdownSeconds = 15;
         updateHaCountdownUI();
@@ -618,23 +680,29 @@
         loadCycleData();
       }, 60);
     }
+    if (catId === 'fitness') {
+      setTimeout(() => {
+        loadFitnessData();
+        if (fitnessGpsMap) {
+          fitnessGpsMap.invalidateSize();
+        }
+      }, 60);
+    }
     if (catId === 'pulsecast') {
       setTimeout(() => {
         initPulsecastSection();
       }, 60);
     }
-    if (catId === 'gemini_live') {
-      setTimeout(() => {
-        initGeminiLiveSection();
-      }, 60);
-    }
     if (catId === 'devteam') {
+      startDevteamAutoRefresh();
       fetchDevteamData(true);
     }
     if (catId === 'knowledge') {
+      startKnowledgeAutoRefresh();
       fetchKnowledgeData(true);
     }
     if (catId === 'research') {
+      startResearchAutoRefresh();
       fetchResearchData(true);
     }
   }
@@ -1224,6 +1292,57 @@
     }
   };
 
+  window.scanFantasyFreeAgents = async function() {
+    const btn = document.getElementById('btnFantasyScanFreeAgents');
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ SCANNE...';
+      btn.style.opacity = '0.7';
+    }
+
+    try {
+      const resp = await fetch('/api/espn/scan-freeagents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit: 50 })
+      });
+      const res = await resp.json();
+      if (res.status === 'ok' || res.success) {
+        const created = (res.proposals || []).length;
+        if (btn) {
+          btn.textContent = `✓ ${created} VORSCHLÄGE`;
+          btn.style.background = '#44dd88';
+          btn.style.color = '#000';
+        }
+      } else {
+        if (btn) {
+          btn.textContent = '✗ SCAN FEHLER';
+          btn.style.background = 'var(--c-red)';
+          btn.style.color = '#fff';
+        }
+        alert(`Free-Agent-Scan fehlgeschlagen: ${res.message || res.error || 'Unbekannter Fehler'}`);
+      }
+      setTimeout(() => { loadFantasyData(true); }, 500);
+    } catch (e) {
+      if (btn) {
+        btn.textContent = '✗ NETZWERKFEHLER';
+        btn.style.background = 'var(--c-red)';
+        btn.style.color = '#fff';
+      }
+    } finally {
+      setTimeout(() => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = origText.trim() || '🔍 FREE AGENTS PRÜFEN';
+          btn.style.background = 'rgba(68,221,136,0.15)';
+          btn.style.color = '#44dd88';
+          btn.style.opacity = '1';
+        }
+      }, 2500);
+    }
+  };
+
   async function loadFantasyData(force = false) {
     if (isFantasyLoading) return;
     isFantasyLoading = true;
@@ -1273,20 +1392,25 @@
       const banner = document.getElementById('fantasyProposalBanner');
       if (banner) {
         const prop = data.active_proposal;
+        const addDropBox = document.getElementById('fantasyProposalAddDrop');
         if (prop && prop.status === 'pending') {
           banner.style.display = 'block';
           const reasonEl = document.getElementById('fantasyProposalReason');
           const detailsEl = document.getElementById('fantasyProposalDetails');
           const confEl = document.getElementById('fantasyProposalConfidence');
+          const labelEl = document.getElementById('fantasyProposalLabel');
           const applyBtn = document.getElementById('fantasyProposalApplyBtn');
           const dismissBtn = document.getElementById('fantasyProposalDismissBtn');
 
           if (reasonEl) reasonEl.textContent = prop.reason || 'Strategische Aufstellungsoptimierung empfohlen.';
 
           const escapeFn = typeof escapeHtml === 'function' ? escapeHtml : (s => String(s || ''));
+          const isAddDrop = String(prop.action || '').toUpperCase() === 'ADD_DROP';
           let detailsText = '';
           if (prop.player_in_name && prop.player_out_name) {
-            detailsText = `🔄 TAUSCH: <strong>${escapeFn(prop.player_in_name)}</strong> (Bank ➔ Start) für <strong>${escapeFn(prop.player_out_name)}</strong> (Start ➔ Bank)`;
+            detailsText = isAddDrop
+              ? `🔄 DROP/ADD: <strong>${escapeFn(prop.player_in_name)}</strong> (Free Agent ➔ Kader) für <strong>${escapeFn(prop.player_out_name)}</strong> (Bank ➔ Free Agent)`
+              : `🔄 TAUSCH: <strong>${escapeFn(prop.player_in_name)}</strong> (Bank ➔ Start) für <strong>${escapeFn(prop.player_out_name)}</strong> (Start ➔ Bank)`;
           } else if (prop.moves && prop.moves.length > 0) {
             detailsText = `🔄 TAUSCH: ${prop.moves.length} Spielerwechsel`;
           }
@@ -1295,6 +1419,103 @@
             detailsText += ` | Erwarteter Zuwachs: ${gainSign}${Number(prop.projected_gain).toFixed(1)} PTS`;
           }
           if (detailsEl) detailsEl.innerHTML = detailsText;
+
+          // ADD_DROP-Karte: (+) HOLEN grün, (-) DROPPEN rot + LCARS Stat-Bars & Status-Tags
+          const statusTagsBox = document.getElementById('fantasyProposalStatusTags');
+          const statBarsBox = document.getElementById('fantasyProposalStatBars');
+          if (addDropBox) {
+            if (isAddDrop && prop.player_in_name && prop.player_out_name) {
+              addDropBox.style.display = 'flex';
+              const fmtPts = v => (v == null ? '--' : `${Number(v).toFixed(1)} PTS PROJ.`);
+              document.getElementById('fantasyProposalInName').textContent = prop.player_in_name;
+              document.getElementById('fantasyProposalInMeta').textContent = fmtPts(prop.player_in_projected);
+              document.getElementById('fantasyProposalOutName').textContent = prop.player_out_name;
+              document.getElementById('fantasyProposalOutMeta').textContent = fmtPts(prop.player_out_projected);
+
+              // Metriken extrahieren
+              const inPts = Number(prop.player_in_projected || 0);
+              const outPts = Number(prop.player_out_projected || 0);
+              const maxPts = Math.max(20, inPts, outPts, 1);
+              const inWidth = Math.min(100, Math.max(8, Math.round((inPts / maxPts) * 100)));
+              const outWidth = Math.min(100, Math.max(8, Math.round((outPts / maxPts) * 100)));
+
+              const starterUp = prop.starter_upgrade || {};
+              const isUpgrade = starterUp.is_starter_upgrade != null ? starterUp.is_starter_upgrade : Boolean(prop.is_starter_upgrade);
+              const ptsVsStarter = starterUp.pts_vs_starter != null ? Number(starterUp.pts_vs_starter) : Number(prop.pts_vs_starter || 0);
+
+              const byeCov = prop.bye_week_coverage || {};
+              const hasBye = byeCov.has_protection != null ? byeCov.has_protection : Boolean(prop.has_bye_protection);
+              const byeText = byeCov.text || prop.bye_week_text;
+
+              const impactScore = prop.total_impact_score != null
+                ? Math.round(Number(prop.total_impact_score))
+                : Math.round((Number(prop.confidence) || 0.7) * 100);
+
+              // 1. Status-Tags
+              if (statusTagsBox) {
+                statusTagsBox.style.display = 'flex';
+                const tagUpgrade = document.getElementById('fantasyProposalTagUpgrade');
+                const tagBye = document.getElementById('fantasyProposalTagBye');
+                const tagImpact = document.getElementById('fantasyProposalTagImpact');
+
+                if (tagUpgrade) {
+                  if (isUpgrade) {
+                    const sign = ptsVsStarter > 0 ? '+' : '';
+                    tagUpgrade.textContent = `[STARTER UPGRADE: ${sign}${ptsVsStarter.toFixed(1)}]`;
+                    tagUpgrade.style.background = 'rgba(68,221,136,0.2)';
+                    tagUpgrade.style.color = '#44dd88';
+                    tagUpgrade.style.border = '1px solid rgba(68,221,136,0.5)';
+                  } else {
+                    tagUpgrade.textContent = '[BANK TIEFE]';
+                    tagUpgrade.style.background = 'rgba(237,179,120,0.2)';
+                    tagUpgrade.style.color = 'var(--c-gold)';
+                    tagUpgrade.style.border = '1px solid rgba(237,179,120,0.5)';
+                  }
+                }
+
+                if (tagBye) {
+                  if (hasBye && byeText && byeText !== 'KEINE') {
+                    tagBye.style.display = 'inline-block';
+                    tagBye.textContent = `[BYE-WEEK SCHUTZ: ${byeText.startsWith('KW') ? byeText : 'KW ' + byeText}]`;
+                  } else {
+                    tagBye.style.display = 'none';
+                  }
+                }
+
+                if (tagImpact) {
+                  tagImpact.style.display = 'inline-block';
+                  tagImpact.textContent = `[IMPACT: ${impactScore}/100]`;
+                }
+              }
+
+              // 2. LCARS Stat-Bars
+              if (statBarsBox) {
+                statBarsBox.style.display = 'block';
+                const inBar = document.getElementById('fantasyProposalInBar');
+                const outBar = document.getElementById('fantasyProposalOutBar');
+                const inBarLabel = document.getElementById('fantasyProposalInBarLabel');
+                const inBarMeta = document.getElementById('fantasyProposalInBarMeta');
+                const outBarLabel = document.getElementById('fantasyProposalOutBarLabel');
+                const outBarMeta = document.getElementById('fantasyProposalOutBarMeta');
+
+                if (inBar) inBar.style.width = `${inWidth}%`;
+                if (outBar) outBar.style.width = `${outWidth}%`;
+                if (inBarLabel) inBarLabel.textContent = `(+) IN: ${prop.player_in_name} (${prop.player_in_position || 'FA'})`;
+                if (inBarMeta) inBarMeta.textContent = `${inPts.toFixed(1)} PTS | IMPACT: ${impactScore}/100`;
+                if (outBarLabel) outBarLabel.textContent = `(-) OUT: ${prop.player_out_name} (${prop.player_out_position || 'BENCH'})`;
+                if (outBarMeta) outBarMeta.textContent = `${outPts.toFixed(1)} PTS`;
+              }
+            } else {
+              addDropBox.style.display = 'none';
+              if (statusTagsBox) statusTagsBox.style.display = 'none';
+              if (statBarsBox) statBarsBox.style.display = 'none';
+            }
+          }
+          if (labelEl) {
+            labelEl.textContent = isAddDrop
+              ? '🔁 DROP/ADD-VORSCHLAG // FREIGABE ERFORDERLICH'
+              : '⚠️ KI-EMPFEHLUNG // FREIGABE ERFORDERLICH';
+          }
 
           if (confEl) {
             const confPct = Math.round((prop.confidence || 0.9) * 100);
@@ -1398,45 +1619,8 @@
       // Roster Table
       const rosterBody = document.getElementById('fantasyRosterBody');
       if (rosterBody && data.roster) {
-        let html = '';
-        let benchStarted = false;
-        data.roster.forEach(p => {
-          if (!p.is_starter && !benchStarted) {
-            benchStarted = true;
-            html += `<tr style="border-top:2px solid var(--c-primary); background:rgba(255,255,255,0.03);">
-              <td colspan="6" style="padding:0.4rem; font-size:0.75rem; color:var(--c-gold); font-weight:700; letter-spacing:0.08em;">-- BENCH & RESERVES --</td>
-            </tr>`;
-          }
-
-          let injBadge = '<span style="color:#44dd88; font-size:0.75rem;">AKTIV</span>';
-          if (p.injury === 'QUESTIONABLE') {
-            injBadge = '<span style="color:var(--c-gold); font-weight:700; font-size:0.75rem;">QUESTIONABLE</span>';
-          } else if (p.injury === 'DOUBTFUL') {
-            injBadge = '<span style="color:var(--c-butterscotch); font-weight:700; font-size:0.75rem;">DOUBTFUL</span>';
-          } else if (p.injury === 'OUT') {
-            injBadge = '<span style="color:var(--c-red); font-weight:700; font-size:0.75rem;">OUT</span>';
-          } else if (p.injury === 'INJURY_RESERVE') {
-            injBadge = '<span style="color:var(--c-secondary); font-weight:700; font-size:0.75rem;">IR</span>';
-          }
-
-          const slotColor = p.is_starter ? 'var(--c-primary)' : '#888';
-          const pointsColor = (p.actual > 0) ? 'var(--c-gold)' : '#aaa';
-          const isRecentScore = !!p.is_recently_scored;
-          const rowClass = isRecentScore ? 'class="player-scored-highlight"' : '';
-          const scoreBadge = isRecentScore 
-            ? `<span style="display:inline-block; margin-left:6px; background:#44dd88; color:#000; font-weight:800; font-size:0.7rem; padding:1px 5px; border-radius:4px; vertical-align:middle;" title="Punkte vor ca. ${p.gain_minutes_ago || 1} Min. erhalten">▲ +${p.score_gain || ''}</span>` 
-            : '';
-
-          html += `<tr ${rowClass} style="border-bottom:1px solid rgba(255,255,255,0.06); font-family:var(--mono-family);">
-            <td style="padding:0.4rem 0.3rem; font-weight:700; color:${slotColor};">${p.slot}</td>
-            <td style="padding:0.4rem 0.4rem; font-family:var(--font-family); font-weight:600; color:#fff;">${p.name}${scoreBadge}</td>
-            <td style="padding:0.4rem 0.3rem; color:var(--c-blue);">${p.pro_team}</td>
-            <td style="padding:0.4rem 0.3rem;">${injBadge}</td>
-            <td style="padding:0.4rem 0.4rem; text-align:right; color:#888;">${p.projected != null ? Number(p.projected).toFixed(1) : '--'}</td>
-            <td style="padding:0.4rem 0.4rem; text-align:right; font-weight:700; color:${isRecentScore ? '#44dd88' : pointsColor}; font-size:0.95rem;">${Number(p.actual).toFixed(1)}</td>
-          </tr>`;
-        });
-        rosterBody.innerHTML = html;
+        window.currentFantasyRoster = data.roster;
+        renderFantasyRosterRows();
       }
 
       // Standings Table
@@ -1460,6 +1644,11 @@
           </tr>`;
         });
         standingsBody.innerHTML = html;
+      }
+
+      // Matchup History Grid
+      if (data.matchup_history) {
+        renderFantasyMatchupHistory(data.matchup_history, data.current_week);
       }
 
     } catch (e) {
@@ -1507,6 +1696,294 @@
       }
     }, 1000);
   }
+
+  // --- FANTASY ROSTER SWAP & LINEUP MANAGEMENT ---
+  let fantasySwapSelectedPlayerId = null;
+  let isFantasySwapping = false;
+
+  function isFantasySlotEligible(player, targetSlotId) {
+    if (!player) return false;
+    const targetId = Number(targetSlotId);
+    // Bench (slot 20) is always allowed for every player
+    if (targetId === 20) return true;
+    // IR (slot 21) only allowed for OUT or INJURY_RESERVE
+    if (targetId === 21) {
+      const isOut = (player.injury === 'OUT' || player.injury === 'INJURY_RESERVE');
+      if (!isOut) return false;
+      if (Array.isArray(player.eligible_slots) && player.eligible_slots.length > 0) {
+        return player.eligible_slots.map(Number).includes(21);
+      }
+      return true;
+    }
+    // Check player's eligible_slots array
+    if (Array.isArray(player.eligible_slots) && player.eligible_slots.length > 0) {
+      return player.eligible_slots.map(Number).includes(targetId);
+    }
+    // Fallback based on position name
+    const pos = (player.position || '').toUpperCase();
+    if (pos === 'QB' && targetId === 0) return true;
+    if (pos === 'RB' && (targetId === 2 || targetId === 3 || targetId === 23)) return true;
+    if (pos === 'WR' && (targetId === 3 || targetId === 4 || targetId === 5 || targetId === 23)) return true;
+    if (pos === 'TE' && (targetId === 5 || targetId === 6 || targetId === 23)) return true;
+    if (pos === 'K' && targetId === 17) return true;
+    if ((pos === 'D/ST' || pos === 'DST') && targetId === 16) return true;
+    return false;
+  }
+
+  function canSwapFantasyPlayers(playerA, playerB) {
+    if (!playerA || !playerB) return false;
+    if (playerA.player_id === playerB.player_id) return false;
+    if (playerA.is_locked || playerB.is_locked) return false;
+    return isFantasySlotEligible(playerA, playerB.slot_id) && isFantasySlotEligible(playerB, playerA.slot_id);
+  }
+
+  function renderFantasyMatchupHistory(matchupHistory, currentWeek) {
+    const grid = document.getElementById('fantasyMatchupHistoryGrid');
+    if (!grid) return;
+    if (!Array.isArray(matchupHistory) || matchupHistory.length === 0) {
+      grid.innerHTML = '<div style="padding:1rem; text-align:center; color:#888; grid-column:1/-1;">Keine Spielplan- oder Historiedaten verfügbar.</div>';
+      return;
+    }
+
+    let html = '';
+    matchupHistory.forEach(m => {
+      const isCurrent = (m.week === currentWeek);
+      let statusColor = '#888';
+      let statusBg = 'rgba(255,255,255,0.08)';
+      let statusText = m.result || 'UPCOMING';
+
+      if (m.result === 'WIN') {
+        statusColor = 'var(--c-green, #4ade80)';
+        statusBg = 'rgba(74, 222, 128, 0.15)';
+      } else if (m.result === 'LOSS') {
+        statusColor = 'var(--c-red, #f87171)';
+        statusBg = 'rgba(248, 113, 113, 0.15)';
+      } else if (m.result === 'TIE') {
+        statusColor = 'var(--c-butterscotch, #fbbf24)';
+        statusBg = 'rgba(251, 191, 36, 0.15)';
+      } else if (m.result === 'LIVE') {
+        statusColor = 'var(--c-blue, #38bdf8)';
+        statusBg = 'rgba(56, 189, 248, 0.2)';
+      }
+
+      const scoreDisplay = (m.my_score !== null && m.opp_score !== null)
+        ? `<span style="font-weight:700; color:#fff;">${Number(m.my_score).toFixed(1)}</span> <span style="color:#666;">:</span> <span style="color:#aaa;">${Number(m.opp_score).toFixed(1)}</span>`
+        : '<span style="color:#666; font-size:0.8rem;">NOCH NICHT GESPIELT</span>';
+
+      const homeAwayPrefix = m.is_home ? 'vs' : '@';
+      const currentBorder = isCurrent ? 'border:1px solid var(--c-primary); box-shadow:0 0 8px rgba(235,148,58,0.25);' : 'border:1px solid rgba(255,255,255,0.08);';
+
+      html += `
+        <div style="background:rgba(0,0,0,0.45); border-radius:8px; padding:0.65rem 0.85rem; display:flex; flex-direction:column; gap:0.4rem; ${currentBorder}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-family:var(--font-family); font-size:0.75rem; font-weight:700; color:var(--c-primary); letter-spacing:0.5px;">
+              WOCHE ${m.week}${isCurrent ? ' <span style="font-size:0.65rem; color:var(--c-gold); margin-left:4px;">● AKTUELL</span>' : ''}
+            </span>
+            <span style="font-size:0.7rem; font-weight:700; padding:2px 7px; border-radius:4px; color:${statusColor}; background:${statusBg}; letter-spacing:0.5px;">
+              ${statusText}
+            </span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.1rem;">
+            <div style="font-size:0.85rem; font-family:var(--font-family); color:#ddd; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:65%;">
+              <span style="color:#777; font-size:0.75rem; margin-right:3px;">${homeAwayPrefix}</span>${m.opponent_name || 'Gegner'}
+            </div>
+            <div style="font-family:var(--mono-family); font-size:0.9rem; text-align:right;">
+              ${scoreDisplay}
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    grid.innerHTML = html;
+  }
+
+  function renderFantasyRosterRows() {
+    const rosterBody = document.getElementById('fantasyRosterBody');
+    if (!rosterBody) return;
+    const roster = window.currentFantasyRoster || [];
+    if (roster.length === 0) {
+      rosterBody.innerHTML = '<tr><td colspan="7" style="padding:1rem; text-align:center; color:#888;">Keine Kaderdaten vorhanden.</td></tr>';
+      return;
+    }
+
+    const selectedPlayer = fantasySwapSelectedPlayerId != null
+      ? roster.find(p => p.player_id === fantasySwapSelectedPlayerId)
+      : null;
+
+    const banner = document.getElementById('fantasySwapStatusBanner');
+    const bannerText = document.getElementById('fantasySwapStatusText');
+
+    if (selectedPlayer) {
+      if (banner) banner.style.display = 'flex';
+      if (bannerText) {
+        const slotName = selectedPlayer.slot === 'BENCH' ? 'BE' : selectedPlayer.slot;
+        bannerText.textContent = `Tausche ${selectedPlayer.name} (${slotName}) — Wähle Zielspieler (HERE)...`;
+      }
+    } else {
+      if (banner) banner.style.display = 'none';
+    }
+
+    let html = '';
+    let benchStarted = false;
+
+    roster.forEach(p => {
+      if (!p.is_starter && !benchStarted) {
+        benchStarted = true;
+        html += `<tr style="border-top:2px solid var(--c-primary); background:rgba(255,255,255,0.03);">
+          <td colspan="7" style="padding:0.4rem; font-size:0.75rem; color:var(--c-gold); font-weight:700; letter-spacing:0.08em;">-- BENCH & RESERVES --</td>
+        </tr>`;
+      }
+
+      let injBadge = '<span style="color:#44dd88; font-size:0.75rem;">AKTIV</span>';
+      if (p.injury === 'QUESTIONABLE') {
+        injBadge = '<span style="color:var(--c-gold); font-weight:700; font-size:0.75rem;">QUESTIONABLE</span>';
+      } else if (p.injury === 'DOUBTFUL') {
+        injBadge = '<span style="color:var(--c-butterscotch); font-weight:700; font-size:0.75rem;">DOUBTFUL</span>';
+      } else if (p.injury === 'OUT') {
+        injBadge = '<span style="color:var(--c-red); font-weight:700; font-size:0.75rem;">OUT</span>';
+      } else if (p.injury === 'INJURY_RESERVE') {
+        injBadge = '<span style="color:var(--c-secondary); font-weight:700; font-size:0.75rem;">IR</span>';
+      }
+
+      const slotColor = p.is_starter ? 'var(--c-primary)' : '#888';
+      const pointsColor = (p.actual > 0) ? 'var(--c-gold)' : '#aaa';
+      const isRecentScore = !!p.is_recently_scored;
+      const scoreBadge = isRecentScore 
+        ? `<span style="display:inline-block; margin-left:6px; background:#44dd88; color:#000; font-weight:800; font-size:0.7rem; padding:1px 5px; border-radius:4px; vertical-align:middle;" title="Punkte vor ca. ${p.gain_minutes_ago || 1} Min. erhalten">▲ +${p.score_gain || ''}</span>` 
+        : '';
+
+      const slotLabel = p.slot === 'BENCH' ? 'BE' : p.slot;
+      const teamPosLabel = p.position ? `${p.position} / ${p.pro_team}` : p.pro_team;
+
+      const isSelected = selectedPlayer && selectedPlayer.player_id === p.player_id;
+      const isCompatible = selectedPlayer && !isSelected && canSwapFantasyPlayers(selectedPlayer, p);
+      const isIncompatible = selectedPlayer && !isSelected && !isCompatible;
+
+      let rowStyle = 'border-bottom:1px solid rgba(255,255,255,0.06); font-family:var(--mono-family);';
+      if (isSelected) {
+        rowStyle += ' background:rgba(255,180,0,0.22); border-left:3px solid var(--c-gold);';
+      } else if (isCompatible) {
+        rowStyle += ' background:rgba(68,221,136,0.08); border-left:3px solid #44dd88;';
+      } else if (isIncompatible) {
+        rowStyle += ' opacity:0.38;';
+      }
+
+      let actionBtnHtml = '';
+      if (!selectedPlayer) {
+        if (p.is_locked) {
+          actionBtnHtml = `<button type="button" class="lcars-btn-pill" disabled style="opacity:0.4; cursor:not-allowed; padding:0.2rem 0.5rem; font-size:0.75rem; background:#333; color:#777; border:1px solid #444;" title="Spieler ist gelockt">LOCK</button>`;
+        } else {
+          actionBtnHtml = `<button type="button" class="lcars-btn-pill" onclick="startFantasySwap(${p.player_id})" style="padding:0.2rem 0.6rem; font-size:0.75rem; background:rgba(235,148,58,0.2); color:var(--c-primary); border:1px solid var(--c-primary); cursor:pointer;">SWAP</button>`;
+        }
+      } else {
+        if (isSelected) {
+          actionBtnHtml = `<button type="button" class="lcars-btn-pill" onclick="cancelFantasySwap()" style="padding:0.2rem 0.6rem; font-size:0.75rem; background:var(--c-gold); color:#000; font-weight:700; border:1px solid var(--c-gold); cursor:pointer;" title="Klick zum Abbrechen">AKTIV</button>`;
+        } else if (isCompatible) {
+          actionBtnHtml = `<button type="button" class="lcars-btn-pill" onclick="executeFantasySwap(${p.player_id})" style="padding:0.2rem 0.6rem; font-size:0.75rem; background:#44dd88; color:#000; font-weight:700; border:1px solid #44dd88; cursor:pointer;" title="Hier einwechseln">HERE</button>`;
+        } else {
+          actionBtnHtml = `<button type="button" class="lcars-btn-pill" disabled style="padding:0.2rem 0.5rem; font-size:0.75rem; opacity:0.3; cursor:not-allowed; background:#222; color:#555; border:1px solid #333;" title="${p.is_locked ? 'Spieler ist gelockt' : 'Inkompatible Position'}">--</button>`;
+        }
+      }
+
+      const rowClass = isRecentScore ? 'class="player-scored-highlight"' : '';
+      html += `<tr ${rowClass} style="${rowStyle}">
+        <td style="padding:0.4rem 0.3rem; font-weight:700; color:${slotColor};">${slotLabel}</td>
+        <td style="padding:0.4rem 0.4rem; font-family:var(--font-family); font-weight:600; color:#fff;">${p.name}${scoreBadge}</td>
+        <td style="padding:0.4rem 0.3rem; color:var(--c-blue);">${teamPosLabel}</td>
+        <td style="padding:0.4rem 0.3rem;">${injBadge}</td>
+        <td style="padding:0.4rem 0.4rem; text-align:right; color:#888;">${p.projected != null ? Number(p.projected).toFixed(1) : '--'}</td>
+        <td style="padding:0.4rem 0.4rem; text-align:right; font-weight:700; color:${isRecentScore ? '#44dd88' : pointsColor}; font-size:0.95rem;">${Number(p.actual).toFixed(1)}</td>
+        <td style="padding:0.4rem 0.4rem; text-align:center;">${actionBtnHtml}</td>
+      </tr>`;
+    });
+
+    rosterBody.innerHTML = html;
+  }
+
+  function startFantasySwap(playerId) {
+    if (isFantasySwapping) return;
+    const roster = window.currentFantasyRoster || [];
+    const player = roster.find(p => p.player_id === playerId);
+    if (!player || player.is_locked) return;
+
+    fantasySwapSelectedPlayerId = playerId;
+    if (typeof playLcarsBeep === 'function') playLcarsBeep(900, 300);
+    renderFantasyRosterRows();
+  }
+
+  function cancelFantasySwap() {
+    if (isFantasySwapping) return;
+    fantasySwapSelectedPlayerId = null;
+    const banner = document.getElementById('fantasySwapStatusBanner');
+    if (banner) banner.style.display = 'none';
+    if (typeof playLcarsBeep === 'function') playLcarsBeep(600, 200);
+    renderFantasyRosterRows();
+  }
+
+  async function executeFantasySwap(targetPlayerId) {
+    if (isFantasySwapping || !fantasySwapSelectedPlayerId) return;
+    const roster = window.currentFantasyRoster || [];
+    const playerA = roster.find(p => p.player_id === fantasySwapSelectedPlayerId);
+    const playerB = roster.find(p => p.player_id === targetPlayerId);
+
+    if (!playerA || !playerB) {
+      cancelFantasySwap();
+      return;
+    }
+
+    isFantasySwapping = true;
+    const bannerText = document.getElementById('fantasySwapStatusText');
+    if (bannerText) {
+      bannerText.textContent = `Tausche ${playerA.name} ⮂ ${playerB.name}...`;
+    }
+
+    try {
+      const payload = {
+        items: [
+          { playerId: playerA.player_id, toSlotId: playerB.slot_id, toLineupSlotId: playerB.slot_id },
+          { playerId: playerB.player_id, toSlotId: playerA.slot_id, toLineupSlotId: playerA.slot_id }
+        ],
+        dry_run: false
+      };
+
+      const resp = await fetch('/api/espn/lineup/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const res = await resp.json();
+      if (resp.ok && res.success) {
+        if (typeof playLcarsAcknowledge === 'function') {
+          playLcarsAcknowledge();
+        } else if (typeof playLcarsBeep === 'function') {
+          playLcarsBeep(1200, 400);
+        }
+        fantasySwapSelectedPlayerId = null;
+        const banner = document.getElementById('fantasySwapStatusBanner');
+        if (banner) banner.style.display = 'none';
+        if (typeof loadFantasyData === 'function') {
+          loadFantasyData(true);
+        }
+      } else {
+        if (typeof playLcarsBeep === 'function') playLcarsBeep(300, 300);
+        alert('Tausch fehlgeschlagen: ' + (res.error || res.message || 'Serverfehler'));
+        cancelFantasySwap();
+      }
+    } catch (e) {
+      if (typeof playLcarsBeep === 'function') playLcarsBeep(300, 300);
+      alert('Netzwerkfehler beim Roster-Swap: ' + e.message);
+      cancelFantasySwap();
+    } finally {
+      isFantasySwapping = false;
+    }
+  }
+
+  window.renderFantasyRosterRows = renderFantasyRosterRows;
+  window.startFantasySwap = startFantasySwap;
+  window.cancelFantasySwap = cancelFantasySwap;
+  window.executeFantasySwap = executeFantasySwap;
 
   // ===========================================================================
   // HOME ASSISTANT CONTROLLER
@@ -2384,6 +2861,9 @@
   let solarCountdownSeconds = 15;
   let solarAutoRefreshTimer = null;
   let solarCurrentData = null;
+  let currentSolarHistoryPeriod = 'day';
+  let solarHistoryChart = null;
+  let isSolarHistoryLoading = false;
 
   function updateSolarCountdownUI() {
     const badge = document.getElementById('solarCountdownBadge');
@@ -2412,6 +2892,9 @@
       const data = await resp.json();
       solarCurrentData = data;
       renderSolarUI(data);
+      if (force && typeof loadSolarHistory === 'function') {
+        loadSolarHistory(currentSolarHistoryPeriod || 'day');
+      }
     } catch(err) {
       console.warn('loadSolarData error:', err);
       const liveBadge = document.getElementById('solarLiveBadge');
@@ -2769,6 +3252,240 @@
     }, 1000);
   }
 
+  // LCARS SOLAR HISTORIE (TAGES- & WOCHENVERLAUF)
+  async function loadSolarHistory(period = 'day') {
+    if (period !== 'day' && period !== 'week') period = 'day';
+    currentSolarHistoryPeriod = period;
+
+    const btnDay = document.getElementById('btnSolarHistoryDay');
+    const btnWeek = document.getElementById('btnSolarHistoryWeek');
+    if (btnDay && btnWeek) {
+      if (period === 'day') {
+        btnDay.classList.add('active');
+        btnWeek.classList.remove('active');
+      } else {
+        btnWeek.classList.add('active');
+        btnDay.classList.remove('active');
+      }
+    }
+
+    const syncBadge = document.getElementById('solarHistoryLastUpdate');
+    if (syncBadge) syncBadge.textContent = 'SYNC: LÄDT...';
+
+    try {
+      isSolarHistoryLoading = true;
+      const resp = await fetch(`/api/solar/history?period=${encodeURIComponent(period)}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (!data || !data.success) throw new Error(data?.error || 'Ungültige Antwort');
+
+      const t = data.totals || {};
+      const elSol = document.getElementById('histTotalSolar');
+      if (elSol) elSol.textContent = (t.solar_yield_kwh !== undefined ? t.solar_yield_kwh : '--') + ' kWh';
+
+      const elHouse = document.getElementById('histTotalHouse');
+      if (elHouse) elHouse.textContent = (t.house_consumption_kwh !== undefined ? t.house_consumption_kwh : '--') + ' kWh';
+
+      const throughput = t.battery_throughput_kwh !== undefined
+        ? t.battery_throughput_kwh
+        : Math.round(((t.battery_charged_kwh || 0) + (t.battery_discharged_kwh || 0)) * 100) / 100;
+      const elBat = document.getElementById('histTotalBattery');
+      if (elBat) elBat.textContent = throughput + ' kWh';
+
+      let autarky = t.autarky_pct;
+      if (autarky === undefined && t.house_consumption_kwh > 0) {
+        autarky = Math.min(100, Math.round(((t.solar_yield_kwh || 0) / t.house_consumption_kwh) * 1000) / 10);
+      } else if (autarky === undefined) {
+        autarky = 100;
+      }
+      const elAut = document.getElementById('histAutarkyRate');
+      if (elAut) elAut.textContent = autarky + ' %';
+
+      if (syncBadge) {
+        syncBadge.textContent = `SYNC: ${data.timestamp || new Date().toLocaleTimeString()} (${period === 'day' ? '24H' : '7 TAGE'})`;
+      }
+
+      renderSolarHistoryChart(data);
+    } catch (err) {
+      console.warn('loadSolarHistory error:', err);
+      if (syncBadge) syncBadge.textContent = 'SYNC: FEHLER';
+    } finally {
+      isSolarHistoryLoading = false;
+    }
+  }
+
+  function renderSolarHistoryChart(data) {
+    const canvas = document.getElementById('solarHistoryCanvas');
+    if (!canvas) return;
+
+    if (typeof Chart === 'undefined') {
+      console.warn('Chart.js nicht geladen');
+      return;
+    }
+
+    const existing = Chart.getChart(canvas);
+    if (existing) {
+      try { existing.destroy(); } catch (e) {}
+    }
+    if (solarHistoryChart) {
+      try { solarHistoryChart.destroy(); } catch (e) {}
+      solarHistoryChart = null;
+    }
+
+    const s = data.series || {};
+    const labels = data.labels || [];
+
+    solarHistoryChart = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: 'PV-Erzeugung (W)',
+            data: s.solar_power || [],
+            borderColor: '#edb378',
+            backgroundColor: 'rgba(237, 179, 120, 0.22)',
+            borderWidth: 2,
+            pointRadius: data.period === 'week' ? 3 : 1.5,
+            pointHoverRadius: 5,
+            fill: true,
+            tension: 0.35,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Hausverbrauch (W)',
+            data: s.house_power || [],
+            borderColor: '#eb943a',
+            backgroundColor: 'rgba(235, 148, 58, 0.08)',
+            borderWidth: 2,
+            pointRadius: data.period === 'week' ? 3 : 1.5,
+            pointHoverRadius: 5,
+            fill: false,
+            tension: 0.35,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Speicher-Laden (W)',
+            data: s.battery_charge || [],
+            borderColor: '#4d88ff',
+            backgroundColor: 'rgba(77, 136, 255, 0.12)',
+            borderWidth: 1.5,
+            borderDash: [5, 4],
+            pointRadius: data.period === 'week' ? 2.5 : 1,
+            pointHoverRadius: 4,
+            fill: false,
+            tension: 0.3,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Speicher-Entladen (W)',
+            data: s.battery_discharge || [],
+            borderColor: '#baa4e5',
+            backgroundColor: 'rgba(186, 164, 229, 0.12)',
+            borderWidth: 1.5,
+            borderDash: [3, 3],
+            pointRadius: data.period === 'week' ? 2.5 : 1,
+            pointHoverRadius: 4,
+            fill: false,
+            tension: 0.3,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Akku SoC (%)',
+            data: s.battery_soc || [],
+            borderColor: '#00e5ff',
+            backgroundColor: 'rgba(0, 229, 255, 0.1)',
+            borderWidth: 2,
+            pointRadius: data.period === 'week' ? 3 : 1.5,
+            pointHoverRadius: 5,
+            fill: false,
+            tension: 0.3,
+            yAxisID: 'ySoc'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 300 },
+        interaction: {
+          mode: 'index',
+          intersect: false
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#05070d',
+            borderColor: '#edb378',
+            borderWidth: 1,
+            titleFont: { family: 'Antonio', size: 12 },
+            bodyFont: { family: 'Share Tech Mono', size: 11 },
+            callbacks: {
+              label: function(ctx) {
+                const val = Number(ctx.raw || 0);
+                if (ctx.dataset.yAxisID === 'ySoc') {
+                  return ` ${ctx.dataset.label}: ${val.toFixed(1)}%`;
+                }
+                return ` ${ctx.dataset.label}: ${val.toFixed(1)} W`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: {
+              color: 'rgba(255, 255, 255, 0.06)'
+            },
+            ticks: {
+              color: '#888',
+              font: { family: 'Share Tech Mono', size: 9 },
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: data.period === 'week' ? 8 : 13
+            }
+          },
+          y: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            grid: {
+              color: 'rgba(255, 255, 255, 0.06)'
+            },
+            ticks: {
+              color: '#edb378',
+              font: { family: 'Share Tech Mono', size: 9 },
+              callback: (val) => val + ' W'
+            },
+            title: {
+              display: true,
+              text: 'LEISTUNG (W)',
+              color: '#edb378',
+              font: { family: 'Antonio', size: 10 }
+            }
+          },
+          ySoc: {
+            type: 'linear',
+            position: 'right',
+            min: 0,
+            max: 100,
+            grid: { display: false },
+            ticks: {
+              color: '#00e5ff',
+              font: { family: 'Share Tech Mono', size: 9 },
+              callback: (val) => val + '%'
+            },
+            title: {
+              display: true,
+              text: 'SoC (%)',
+              color: '#00e5ff',
+              font: { family: 'Antonio', size: 10 }
+            }
+          }
+        }
+      }
+    });
+  }
+
   function playRedAlertKlaxon() {
     if (!soundEnabled) return;
     try {
@@ -2814,8 +3531,60 @@
     const btn = document.getElementById('theme-btn-' + themeName);
     if (btn) btn.classList.add('active-theme');
 
-    if (historyChart) historyChart.update();
+    const toggleIcon = document.getElementById('topThemeToggleIcon');
+    const toggleText = document.getElementById('topThemeToggleText');
+    if (toggleText) {
+      if (themeName === 'vision-glass') {
+        if (toggleIcon) toggleIcon.textContent = '🛸';
+        toggleText.textContent = 'LCARS THEME';
+      } else {
+        if (toggleIcon) toggleIcon.textContent = '💎';
+        toggleText.textContent = 'VISION GLASS';
+      }
+    }
+
+    if (typeof Chart !== 'undefined') {
+      const cs = getComputedStyle(document.documentElement);
+      const tickCol = (cs.getPropertyValue('--c-text-muted') || (themeName === 'vision-glass' ? '#475569' : '#a3adc0')).trim();
+      const gridCol = (cs.getPropertyValue('--c-chart-grid') || (themeName === 'vision-glass' ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.10)')).trim();
+      const textCol = (cs.getPropertyValue('--c-text') || (themeName === 'vision-glass' ? '#151c22' : '#ffffff')).trim();
+      Chart.defaults.color = tickCol;
+      Chart.defaults.borderColor = gridCol;
+      const chartList = Object.values(Chart.instances || {});
+      chartList.forEach(ch => {
+        if (!ch || !ch.options) return;
+        if (ch.options.scales) {
+          Object.values(ch.options.scales).forEach(sc => {
+            if (sc && sc.ticks && (!sc.ticks.color || sc.ticks.color === '#aaa' || sc.ticks.color === '#888' || sc.ticks.color === '#475569' || sc.ticks.color === '#a3adc0')) {
+              sc.ticks.color = tickCol;
+            }
+            if (sc && sc.grid && sc.grid.display !== false) {
+              sc.grid.color = gridCol;
+            }
+          });
+        }
+        if (ch.options.plugins && ch.options.plugins.legend && ch.options.plugins.legend.labels) {
+          ch.options.plugins.legend.labels.color = textCol;
+        }
+        try { ch.update('none'); } catch (_) {}
+      });
+    } else if (historyChart) {
+      historyChart.update();
+    }
   }
+
+  function toggleVisionGlassTheme() {
+    const cur = document.documentElement.getAttribute('data-theme');
+    if (cur === 'vision-glass') {
+      const prev = localStorage.getItem('lcars-prev-theme') || 'classic';
+      setLcarsTheme(prev === 'vision-glass' ? 'classic' : prev);
+    } else {
+      localStorage.setItem('lcars-prev-theme', cur || 'classic');
+      setLcarsTheme('vision-glass');
+    }
+  }
+  window.setLcarsTheme = setLcarsTheme;
+  window.toggleVisionGlassTheme = toggleVisionGlassTheme;
 
   setLcarsTheme(lastUserTheme);
   updateAudioUI();
@@ -3091,6 +3860,51 @@
       }
     }
 
+    function renderDiskOverview() {
+      if (currentCategory !== 'system') return;
+      const now = Date.now();
+      if (window.__lcarsDiskFetchAt && now - window.__lcarsDiskFetchAt < 60000) return;
+      window.__lcarsDiskFetchAt = now;
+      fetch('/api/disks', { cache: 'no-store' })
+        .then((resp) => resp.ok ? resp.json() : null)
+        .then((payload) => {
+          const list = document.getElementById('diskOverviewList');
+          if (!list || !payload || !Array.isArray(payload.disks)) return;
+          list.innerHTML = '';
+          payload.disks.forEach((d) => {
+            const pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
+            const color = pct >= 90 ? 'var(--c-red)' : (pct >= 75 ? 'var(--c-gold)' : 'var(--c-blue)');
+            const card = document.createElement('div');
+            card.className = 'lcars-card';
+            card.style.cssText = 'margin-bottom:0; padding:0.5rem 0.65rem;';
+            const head = document.createElement('div');
+            head.style.cssText = 'display:flex; justify-content:space-between; gap:0.4rem; font-family:var(--mono-family); font-size:0.78rem; color:var(--c-text, #fff);';
+            const label = document.createElement('span');
+            label.textContent = d.mountpoint || d.device || '--';
+            const value = document.createElement('span');
+            value.textContent = pct.toFixed(1) + '%';
+            value.style.color = color;
+            head.appendChild(label);
+            head.appendChild(value);
+            const sub = document.createElement('div');
+            sub.style.cssText = 'font-family:var(--mono-family); font-size:0.68rem; color:var(--c-gold); margin:0.2rem 0 0.35rem;';
+            sub.textContent = `${d.used_gb} / ${d.total_gb} GB · ${d.free_gb} GB frei · ${d.fstype || ''}`;
+            const track = document.createElement('div');
+            track.className = 'lcars-bar-track';
+            const fill = document.createElement('div');
+            fill.className = 'lcars-bar-fill';
+            fill.style.width = pct + '%';
+            fill.style.backgroundColor = color;
+            track.appendChild(fill);
+            card.appendChild(head);
+            card.appendChild(sub);
+            card.appendChild(track);
+            list.appendChild(card);
+          });
+        })
+        .catch(() => {});
+    }
+
     // Disk
     if (data.disk) {
       document.getElementById('sysDiskVal').textContent = data.disk.percent + '%';
@@ -3103,6 +3917,7 @@
       if (itemDisk) itemDisk.classList.toggle('vital-alert', data.disk.percent >= diskTh);
       const liveDisk = document.getElementById('curDiskLive');
       if (liveDisk) liveDisk.textContent = data.disk.percent + '%';
+      renderDiskOverview();
     }
 
     // Uptime
@@ -3157,6 +3972,14 @@
     if (data.nine_router) {
       renderNineRouterStats(data.nine_router);
     }
+    // 9Router Token-Herkunft (eigener Cache, eigener Endpoint)
+    if (data.nine_router_origin) {
+      renderNineRouterOrigin(data.nine_router_origin);
+    }
+    // RouteLLM-Routing + Token-Savings
+    if (data.routellm) {
+      renderRoutellmStats(data.routellm);
+    }
 
     // Red Alert & Schwellwerte
     if (data.alerts) {
@@ -3181,12 +4004,24 @@
       const el = document.getElementById('topTerminalHost');
       if (el) el.textContent = String(data.hostname).toUpperCase();
     }
+
+    // Topologie Host-Knoten Sync
+    const topoHostCpu = document.getElementById('topoHostCpu');
+    if (topoHostCpu && data.cpu) topoHostCpu.textContent = data.cpu.percent + '%';
+    const topoHostCpuBar = document.getElementById('topoHostCpuBar');
+    if (topoHostCpuBar && data.cpu) topoHostCpuBar.style.width = Math.min(100, data.cpu.percent) + '%';
+    const topoHostRam = document.getElementById('topoHostRam');
+    if (topoHostRam && data.ram) topoHostRam.textContent = `${data.ram.percent}% (${data.ram.used_gb} / ${data.ram.total_gb} GB)`;
+    const topoHostRamBar = document.getElementById('topoHostRamBar');
+    if (topoHostRamBar && data.ram) topoHostRamBar.style.width = Math.min(100, data.ram.percent) + '%';
+    const topoHostName = document.getElementById('topoHostName');
+    if (topoHostName && data.hostname) topoHostName.textContent = String(data.hostname).toUpperCase();
   }
 
   // Responsive Diagnostic Cards für Services & Scanner rendern
   function updateServicesCards(servers) {
     if (!servers) return;
-    const fp = servers.map(s => `${s.port}:${s.pid}:${s.cloudflared_url || ''}:${s.http_status || ''}`).join('|');
+    const fp = servers.map(s => `${s.port}:${s.pid}:${s.cloudflared_url || ''}:${s.http_status || ''}:${s.cpu_percent || 0}:${s.memory_mb || 0}`).join('|');
     if (fp === lastServicesFingerprint) return;
     lastServicesFingerprint = fp;
 
@@ -3205,25 +4040,51 @@
 
       const cfBtn = s.cloudflared_url
         ? `<a href="${s.cloudflared_url}" target="_blank" class="url-chip-btn chip-cf"><span>☁️</span> <span>CF: ${s.cloudflared_url}</span></a>`
-        : `<span style="font-size:0.75rem; color:var(--c-gold); padding-left:0.2rem;">☁️ Tunnel wird initialisiert...</span>`;
+        : `<span style="font-size:0.75rem; color:var(--c-gold); padding-left:0.2rem;">☁️ Kein Tunnel</span>`;
+
+      const cpuVal = (typeof s.cpu_percent === 'number') ? s.cpu_percent : (parseFloat(s.cpu_percent) || 0);
+      const memMb = (typeof s.memory_mb === 'number') ? s.memory_mb : (parseFloat(s.memory_mb) || 0);
+      const memPct = (typeof s.memory_percent === 'number') ? s.memory_percent : (parseFloat(s.memory_percent) || 0);
+      const cpuWidth = Math.min(100, Math.max(0, cpuVal));
+      const memWidth = Math.min(100, Math.max(0, memPct));
+
+      const resourcesHtml = `
+        <div class="srv-resource-row">
+          <div class="srv-resource-item">
+            <div class="srv-resource-label">CPU: <span class="srv-res-val">${cpuVal}%</span></div>
+            <div class="srv-res-bar"><div class="srv-res-fill" style="width:${cpuWidth}%;"></div></div>
+          </div>
+          <div class="srv-resource-item">
+            <div class="srv-resource-label">RAM: <span class="srv-res-val">${memMb} MB</span> (${memPct}%)</div>
+            <div class="srv-res-bar"><div class="srv-res-fill srv-res-fill-mem" style="width:${memWidth}%;"></div></div>
+          </div>
+        </div>
+      `;
+
+      const hostDisplay = (document.getElementById('topoHostName')?.textContent || initialStats?.hostname || 'HOMESERVER').toUpperCase();
+      const assignDomainBtn = `<button class="btn-assign-domain" onclick="openAssignDomainModal(${s.port}, '${(s.cloudflared_url || '').replace(/'/g, "\\'")}', '${(s.title || 'Dienst').replace(/'/g, "\\'")}')">
+        <span>🌐</span> <span>[CF DOMAIN]</span>
+      </button>`;
 
       const stopActionHtml = (s.port === 5000)
         ? `<span class="system-kernel-badge">🔒 SYSTEM KERNEL</span>`
         : `<button class="btn-stop-service" onclick="stopService(${s.pid || 0}, ${s.port}, '${(s.title || 'Dienst').replace(/'/g, "\\'")}')">
-             <span>🛑</span> <span>PROZESS BEENDEN</span>
+             <span>🛑</span> <span>[TERMINATE]</span>
            </button>`;
 
       html += `
-        <div class="lcars-card">
+        <div class="lcars-card lcars-service-node srv-capsule">
           <div class="card-head">
             <span class="card-head-title">${s.title}</span>
             <span class="card-head-icon">${s.icon || '🌐'}</span>
           </div>
-          <div>
+          <div class="srv-port-host-indicator">
             <span class="badge-status badge-online">
               PORT ${s.port} // ${s.http_status || 200} OK
             </span>
+            <span class="srv-host-badge">HOST: ${hostDisplay}</span>
           </div>
+          ${resourcesHtml}
           <div class="cmd-text-box" title="${s.cmdline || ''}">
             PID ${s.pid || 'N/A'} [${s.process_name || 'N/A'}] // ${s.cmdline || ''}
           </div>
@@ -3235,6 +4096,7 @@
             ${cfBtn}
           </div>
           <div class="card-service-footer">
+            ${assignDomainBtn}
             ${stopActionHtml}
           </div>
         </div>
@@ -3242,6 +4104,139 @@
     });
     grid.innerHTML = html;
   }
+
+  // Modal & Domain-Zuweisung für Services
+  function openAssignDomainModal(port, currentUrl = '', title = '') {
+    playLcarsBeep(880, 440);
+    const modal = document.getElementById('lcarsDomainModal');
+    if (!modal) return;
+    const portInput = document.getElementById('domainModalPort');
+    if (portInput) portInput.value = port;
+    const portDisp = document.getElementById('domainModalPortDisplay');
+    if (portDisp) portDisp.textContent = port;
+    const titleDisp = document.getElementById('domainModalTitleDisplay');
+    if (titleDisp) titleDisp.textContent = title || ('PORT ' + port);
+
+    let initialSub = '';
+    let initialDomain = 'dragonhouse.space';
+    if (currentUrl) {
+      try {
+        const parsed = new URL(currentUrl);
+        const parts = parsed.hostname.split('.');
+        if (parts.length >= 3) {
+          initialSub = parts[0];
+          initialDomain = parts.slice(1).join('.');
+        }
+      } catch (e) {}
+    }
+
+    const subInput = document.getElementById('domainModalSubdomain');
+    if (subInput) subInput.value = initialSub;
+    const domainSelect = document.getElementById('domainModalDomain');
+    if (domainSelect) {
+      if (initialDomain === 'pimmel.site') domainSelect.value = 'pimmel.site';
+      else domainSelect.value = 'dragonhouse.space';
+    }
+    const statusEl = document.getElementById('domainModalStatus');
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.style.display = 'none';
+    }
+    updateDomainModalPreview();
+    modal.style.display = 'flex';
+  }
+
+  function closeAssignDomainModal() {
+    const modal = document.getElementById('lcarsDomainModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function updateDomainModalPreview() {
+    const subInput = document.getElementById('domainModalSubdomain');
+    const domainSelect = document.getElementById('domainModalDomain');
+    const preview = document.getElementById('domainModalPreview');
+    const rawSub = (subInput ? subInput.value : '').trim().toLowerCase();
+    const cleanSub = rawSub.replace(/[^a-z0-9-]/g, '');
+    const domain = domainSelect ? domainSelect.value : 'dragonhouse.space';
+    if (preview) {
+      preview.textContent = cleanSub ? `https://${cleanSub}.${domain}` : `https://<subdomain>.${domain}`;
+    }
+  }
+
+  async function submitAssignDomain() {
+    const portVal = document.getElementById('domainModalPort')?.value;
+    const port = parseInt(portVal, 10);
+    const subInput = document.getElementById('domainModalSubdomain');
+    const domainSelect = document.getElementById('domainModalDomain');
+    const statusEl = document.getElementById('domainModalStatus');
+    const btn = document.getElementById('btnDomainModalSubmit');
+
+    const rawSub = (subInput ? subInput.value : '').trim();
+    const cleanSub = rawSub.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const domain = domainSelect ? domainSelect.value : 'dragonhouse.space';
+
+    if (!port || !cleanSub) {
+      if (statusEl) {
+        statusEl.textContent = 'FEHLER: Port und Subdomain erforderlich.';
+        statusEl.style.color = 'var(--c-red)';
+        statusEl.style.display = 'block';
+      }
+      return;
+    }
+
+    playLcarsBeep(1200, 600);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'ROUTEN...';
+    }
+    if (statusEl) {
+      statusEl.textContent = 'PROVISIONIERE CLOUDFLARE DNS & INGRESS ROUTE...';
+      statusEl.style.color = 'var(--c-gold)';
+      statusEl.style.display = 'block';
+    }
+
+    try {
+      const resp = await fetch('/api/services/assign-domain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ port: port, subdomain: cleanSub, domain: domain })
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        playLcarsBeep(1600, 800);
+        if (statusEl) {
+          statusEl.textContent = `ERFOLG: ${data.url} aktiv!`;
+          statusEl.style.color = 'var(--c-secondary)';
+        }
+        setTimeout(() => {
+          closeAssignDomainModal();
+          triggerWebserverScan();
+        }, 1200);
+      } else {
+        playLcarsBeep(300, 300);
+        if (statusEl) {
+          statusEl.textContent = 'FEHLER: ' + (data.error || 'Zuweisung fehlgeschlagen');
+          statusEl.style.color = 'var(--c-red)';
+        }
+      }
+    } catch (e) {
+      playLcarsBeep(300, 300);
+      if (statusEl) {
+        statusEl.textContent = 'NETZWERKFEHLER: ' + e.message;
+        statusEl.style.color = 'var(--c-red)';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '⚡ ROUTEN & SPEICHERN';
+      }
+    }
+  }
+
+  window.openAssignDomainModal = openAssignDomainModal;
+  window.closeAssignDomainModal = closeAssignDomainModal;
+  window.updateDomainModalPreview = updateDomainModalPreview;
+  window.submitAssignDomain = submitAssignDomain;
 
   // Dienst über API beenden
   async function stopService(pid, port, name) {
@@ -3279,7 +4274,7 @@
       if (resp.ok) {
         const data = await resp.json();
         if (data.discovered) updateServicesCards(data.discovered);
-        fetchLiveStats(true);
+        fetchServicesTelemetry(true);
       }
     } catch (e) {
       console.warn("Scan Fehler:", e);
@@ -3289,10 +4284,14 @@
     }
   }
 
-  // Live Stats Polling
-  let refreshIntervalMs = 3000;
+  // Live Vitals Polling (leichtes /api/vitals < 2 KB statt 98 KB /api/stats)
+  let refreshIntervalMs = 8000;
   let refreshTimer = null;
   let isFetchingStats = false;
+  let lastAiTelemetryAt = 0;
+  let isFetchingAiTelemetry = false;
+  let lastServicesTelemetryAt = 0;
+  let isFetchingServicesTelemetry = false;
 
   async function fetchLiveStats(playSound = false) {
     if (document.hidden) return;
@@ -3300,7 +4299,7 @@
     isFetchingStats = true;
     if (playSound) playLcarsBeep(1400, 900);
     try {
-      const resp = await fetch('/api/stats');
+      const resp = await fetch('/api/vitals');
       if (resp.ok) {
         const data = await resp.json();
         renderStats(data);
@@ -3309,6 +4308,57 @@
       console.warn("Telemetrie Fetch Fehler:", e);
     } finally {
       isFetchingStats = false;
+    }
+  }
+
+  async function fetchAiTelemetry(force = false) {
+    if (document.hidden && !force) return;
+    const now = Date.now();
+    if (!force && (now - lastAiTelemetryAt < 60000)) return;
+    if (isFetchingAiTelemetry) return;
+    isFetchingAiTelemetry = true;
+    try {
+      const resp = await fetch('/api/telemetry/ai');
+      if (resp.ok) {
+        const data = await resp.json();
+        lastAiTelemetryAt = Date.now();
+        renderStats(data);
+        if (data.nine_router) renderNineRouterStats(data.nine_router);
+        if (data.nine_router_origin) {
+          renderNineRouterOrigin(data.nine_router_origin);
+          setupNineRouterOriginSorting();
+        }
+        if (data.routellm) renderRoutellmStats(data.routellm);
+        ensureChart(() => {
+          initNineRouterCharts();
+          initHermesChart();
+          initSysAiTimelineChart();
+        });
+      }
+    } catch (e) {
+      console.warn("KI-Telemetrie Fetch Fehler:", e);
+    } finally {
+      isFetchingAiTelemetry = false;
+    }
+  }
+
+  async function fetchServicesTelemetry(force = false) {
+    if (document.hidden && !force) return;
+    const now = Date.now();
+    if (!force && (now - lastServicesTelemetryAt < 30000)) return;
+    if (isFetchingServicesTelemetry) return;
+    isFetchingServicesTelemetry = true;
+    try {
+      const resp = await fetch('/api/services/discovered');
+      if (resp.ok) {
+        const data = await resp.json();
+        lastServicesTelemetryAt = Date.now();
+        renderStats(data);
+      }
+    } catch (e) {
+      console.warn("Services-Telemetrie Fetch Fehler:", e);
+    } finally {
+      isFetchingServicesTelemetry = false;
     }
   }
 
@@ -3324,9 +4374,15 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       fetchLiveStats(false);
+      if (currentCategory === 'services') fetchServicesTelemetry(false);
+      if (['ai', 'ai-info', 'db', '9router', 'hermes', 'ide'].includes(currentCategory)) fetchAiTelemetry(false);
       if (currentCategory === 'fantasy' && typeof loadFantasyData === 'function') loadFantasyData(false);
       if (currentCategory === 'homeassistant' && typeof loadHomeAssistantData === 'function') loadHomeAssistantData(false);
       if (currentCategory === 'solar' && typeof loadSolarData === 'function') loadSolarData(false);
+      if (currentCategory === 'house' && typeof loadHouseData === 'function') loadHouseData(false);
+      if (currentCategory === 'devteam' && typeof fetchDevteamData === 'function') fetchDevteamData(false);
+      if (currentCategory === 'knowledge' && typeof fetchKnowledgeData === 'function') fetchKnowledgeData(false);
+      if (currentCategory === 'research' && typeof fetchResearchData === 'function') fetchResearchData(false);
     }
   });
 
@@ -3853,6 +4909,133 @@
     }
   }
 
+  // --- Token-Herkunft (Kostenanalyse) -------------------------------------
+  // Die Server-Renderung liefert dieselben Zahlen; dieses Rendering haelt
+  // sie nach einem /api/stats-Reload aktuell, ohne die ganze Seite zu laden.
+  function nrNum(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : -1;
+  }
+
+  function sortNineRouterOrigin(models) {
+    const f = nrOriginSortField;
+    const dir = nrOriginSortDir;
+    return models.slice().sort((a, b) => {
+      if (f === 'in_out_ratio') {
+        return ((a.in_out_ratio ?? -1) - (b.in_out_ratio ?? -1)) * dir;
+      }
+      return (nrNum(a[f]) - nrNum(b[f])) * dir;
+    });
+  }
+
+  function renderNineRouterOrigin(org) {
+    if (!org) return;
+    currentNineRouterOrigin = org;
+    const tbody = document.getElementById('nrOriginModelsTableBody');
+    if (!tbody) return;
+
+    const models = sortNineRouterOrigin(org.by_model || []);
+    if (!models.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="padding:1rem; text-align:center; color:#888;">Keine Herkunfts-Daten erfasst.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = models.map(m => {
+      const ratio = (m.in_out_ratio == null)
+        ? '—'
+        : `${m.in_out_ratio}:1`;
+      const badge = m.is_free
+        ? '<span class="badge-status badge-online" style="font-size:0.7rem; padding:0.15rem 0.4rem;">GRATIS</span>'
+        : '<span class="badge-status badge-offline" style="font-size:0.7rem; padding:0.15rem 0.4rem;">BEZAHLT</span>';
+      return `
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.08); font-family:var(--mono-family);">
+          <td style="padding:0.55rem 0.5rem; color:var(--c-blue); font-weight:700;">${escapeHtml((m.provider || '').toUpperCase())}</td>
+          <td style="padding:0.55rem 0.5rem; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(m.model)}">${escapeHtml(m.model)}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right;">${Number(m.requests || 0).toLocaleString()}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right;">${escapeHtml(m.prompt_formatted || '0')}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right;">${escapeHtml(m.completion_formatted || '0')}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right;">${escapeHtml(ratio)}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right; color:var(--c-gold); font-weight:700;">${escapeHtml(m.cost_formatted || '$0.00')}</td>
+          <td style="padding:0.55rem 0.5rem; text-align:right;">${Number(m.cost_share_pct || 0)}%</td>
+          <td style="padding:0.55rem 0.5rem; text-align:center;">${badge}</td>
+        </tr>`;
+    }).join('');
+
+    const fs = org.free_share || {};
+    const hr = (org.headroom || {}).live || {};
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('nrOriginPaidCost', fs.paid_cost_formatted || '$0.00');
+    setText('nrOriginFreeCost', `davon gratis: ${fs.free_cost_formatted || '$0.00'}`);
+    setText('nrOriginHrTokensSaved', hr.tokens_saved_formatted || '0');
+    setText('nrOriginHrRequests', String(hr.requests || 0));
+    setText('nrOriginHrCostSaved', hr.cost_saved_formatted || '$0.00');
+    const hrStateEl = document.getElementById('nrOriginHeadroomState');
+    if (hrStateEl) {
+      if (org.headroom && org.headroom.enabled && hr.online) {
+        hrStateEl.textContent = 'AKTIV';
+        hrStateEl.style.color = 'var(--c-primary)';
+      } else if (org.headroom && org.headroom.enabled) {
+        hrStateEl.textContent = 'OFFLINE';
+        hrStateEl.style.color = 'var(--c-gold)';
+      } else {
+        hrStateEl.textContent = 'INAKTIV';
+        hrStateEl.style.color = 'var(--c-primary)';
+      }
+    }
+
+    renderNineRouterDaily(org.daily || []);
+  }
+
+  function renderNineRouterDaily(daily) {
+    const host = document.getElementById('nrOriginDaily');
+    if (!host) return;
+    if (!daily.length) {
+      host.innerHTML = '<div style="color:#888; font-size:0.85rem; padding:0.5rem;">Keine Verlaufsdaten erfasst.</div>';
+      return;
+    }
+    const max = Math.max(...daily.map(d => Number(d.cost || 0)), 0);
+    host.innerHTML = daily.map(d => {
+      const cost = Number(d.cost || 0);
+      const h = max > 0 ? (cost / max * 130) : 0;
+      const label = String(d.date || '');
+      const tip = `${d.date}: ${d.requests} Requests, ${d.prompt_mio} Mio Input-Token, ${d.cost_formatted}`;
+      return `
+        <div style="flex:0 0 46px; display:flex; flex-direction:column; align-items:center; gap:0.25rem;" title="${escapeHtml(tip)}">
+          <span style="font-size:0.65rem; color:var(--c-gold); font-family:var(--mono-family);">${escapeHtml(d.cost_formatted || '$0.00')}</span>
+          <div style="width:100%; height:${h}px; min-height:2px; background:linear-gradient(180deg, var(--c-primary), var(--c-blue)); border-radius:3px 3px 0 0;"></div>
+          <span style="font-size:0.6rem; color:#888; font-family:var(--mono-family);">${escapeHtml(label.slice(8))}.${escapeHtml(label.slice(5, 7))}</span>
+        </div>`;
+    }).join('');
+  }
+
+  function setupNineRouterOriginSorting() {
+    document.querySelectorAll('th[data-nr-sort]').forEach(th => {
+      if (th.dataset.nrSortBound) return;
+      th.dataset.nrSortBound = '1';
+      th.addEventListener('click', () => {
+        const field = th.dataset.nrSort;
+        if (nrOriginSortField === field) {
+          nrOriginSortDir = -nrOriginSortDir;
+        } else {
+          nrOriginSortField = field;
+          nrOriginSortDir = (field === 'cost' || field === 'requests' || field === 'prompt_tokens' || field === 'in_out_ratio') ? -1 : 1;
+        }
+        if (currentNineRouterOrigin) renderNineRouterOrigin(currentNineRouterOrigin);
+      });
+    });
+  }
+
+  async function fetchNineRouterTokenOrigin() {
+    try {
+      const resp = await fetch('/api/9router/token-origin');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.status) renderNineRouterOrigin(data);
+    } catch (e) {
+      console.warn('9Router Token-Origin Fetch Fehler:', e);
+    }
+  }
+
   async function fetchNineRouterStats(playSound = false) {
     if (playSound) playLcarsBeep(1400, 900);
     try {
@@ -3867,6 +5050,180 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // ROUTELLM: Routing-Verteilung (Pie) + Token-Savings (Stacked Bar)
+  // ---------------------------------------------------------------------------
+  let routellmRoutingChart = null;
+
+  function renderRoutellmStats(data) {
+    if (!data) return;
+    currentRoutellm = data;
+    initRoutellmRoutingChart(data);
+    renderRoutellmRoutingLegend(data);
+    renderRoutellmSavings(data);
+  }
+
+  // Legende wird auch live neu geschrieben: sonst stehen nach einem
+  // /api/system-stats-Refresh noch die Server-Werte, waehrend der Balken
+  // schon aktualisiert ist.
+  function renderRoutellmRoutingLegend(data) {
+    const host = document.getElementById('routellmRoutingLegend');
+    if (!host) return;
+    const palette = ['#eb943a', '#8899ff', '#10b981', '#baa4e5', '#faad44'];
+    const models = (data?.routing?.by_model || []).filter(m => (m.requests || 0) > 0);
+    if (!models.length) return;
+
+    host.innerHTML = models.map((m, i) => `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; font-family:var(--mono-family); font-size:0.82rem;">
+        <span style="display:flex; align-items:center; gap:0.4rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(m.model)}">
+          <span style="width:10px; height:10px; border-radius:2px; background:${palette[i % palette.length]};"></span>
+          <span style="color:#ddd;">${escapeHtml(m.model)}</span>
+        </span>
+        <span style="color:var(--c-gold); font-weight:700; white-space:nowrap;">${m.requests} // ${m.share_pct}%</span>
+      </div>`).join('');
+  }
+
+  function initRoutellmRoutingChart(data) {
+    const canvas = document.getElementById('routellmRoutingChart');
+    if (!canvas) return;
+    const models = (data?.routing?.by_model || []).filter(m => (m.requests || 0) > 0);
+    const palette = ['#eb943a', '#8899ff', '#10b981', '#baa4e5', '#faad44'];
+
+    if (!models.length) return;
+
+    const labels = models.map(m => m.model);
+    const values = models.map(m => m.requests || 0);
+    const total = values.reduce((a, b) => a + b, 0) || 1;
+
+    if (typeof Chart === 'undefined') {
+      renderNativeRoutingPie(canvas, models, palette);
+      return;
+    }
+    try {
+      if (routellmRoutingChart) {
+        routellmRoutingChart.data.labels = labels;
+        routellmRoutingChart.data.datasets[0].data = values;
+        routellmRoutingChart.data.datasets[0].backgroundColor = palette.slice(0, labels.length);
+        routellmRoutingChart.update('none');
+        return;
+      }
+      const existing = Chart.getChart(canvas);
+      if (existing) { try { existing.destroy(); } catch (e) {} }
+      routellmRoutingChart = new Chart(canvas, {
+        type: 'pie',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: values,
+            backgroundColor: palette.slice(0, labels.length),
+            borderColor: '#000000',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 350 },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#000',
+              borderColor: '#eb943a',
+              borderWidth: 1,
+              titleFont: { family: 'Antonio', size: 14 },
+              bodyFont: { family: 'Share Tech Mono', size: 12 },
+              callbacks: {
+                label: (ctx) => {
+                  const v = ctx.raw || 0;
+                  return ` ${ctx.label}: ${v} (${(v / total * 100).toFixed(1)}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    } catch (e) {
+      console.error('RouteLLM Pie error:', e);
+      renderNativeRoutingPie(canvas, models, palette);
+    }
+  }
+
+  // Chart.js nicht verfuegbar (CDN blockiert): gleiche Daten als Canvas-Pie.
+  function renderNativeRoutingPie(canvas, models, palette) {
+    const parent = canvas.parentElement;
+    const size = Math.min(parent ? parent.clientWidth : 260, parent ? parent.clientHeight : 260) || 260;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, size, size);
+
+    const cx = size / 2, cy = size / 2, r = size * 0.46;
+    const total = models.reduce((a, m) => a + (m.requests || 0), 0) || 1;
+    let a0 = -Math.PI / 2;
+    models.forEach((m, i) => {
+      const slice = ((m.requests || 0) / total) * Math.PI * 2;
+      if (slice <= 0) return;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, a0, a0 + slice);
+      ctx.closePath();
+      ctx.fillStyle = palette[i % palette.length];
+      ctx.fill();
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      a0 += slice;
+    });
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 15px "Antonio", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ROUTE', cx, cy - 8);
+    ctx.fillStyle = '#eb943a';
+    ctx.font = '12px "Share Tech Mono", monospace';
+    ctx.fillText(String(models.length) + ' MODELLE', cx, cy + 10);
+  }
+
+  // Stacked Bar: Headroom-Ersparnis vs. Netto-Prompt.
+  // ponytail: rein aus Payload berechnet. Sobald 9router Caveman-Token
+  // persistiert, kommt das Segment hier dazu (Backend liefert es dann).
+  function renderRoutellmSavings(data) {
+    const host = document.getElementById('routellmSavingsBar');
+    if (!host) return;
+    const s = data?.savings;
+    if (!s || !s.requests) return;
+
+    const orig = Number(s.original_tokens) || 0;
+    const head = Number(s.headroom_saved) || 0;
+    const net = Number(s.net_tokens) || 0;
+    if (!orig) return;
+
+    // Auf 2 Stellen runden: sonst zeigt der Balken 1.1770419233113756 %,
+    // waehrend die Beschriftung "1.19 %" sagt — die beiden duerfen nicht
+    // um Bruchteile einer Zahl auseinanderlaufen.
+    const headPct = Math.max(0, Math.min(100, Math.round(head / orig * 10000) / 100));
+    const seg = (pct, color, label) =>
+      `<div style="width:${pct}%; background:${color};" title="${escapeHtml(label)}"></div>`;
+
+    host.innerHTML = seg(headPct, '#eb943a', `Headroom: ${head} Token`) +
+                     seg(100 - headPct, '#10b981', `Netto: ${net} Token`);
+  }
+
+  async function fetchRoutellmStats(window) {
+    try {
+      const q = window ? `?window=${encodeURIComponent(window)}` : '';
+      const resp = await fetch('/api/routellm/stats' + q);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      renderRoutellmStats(data);
+    } catch (e) {
+      console.warn('RouteLLM Stats Fetch Fehler:', e);
+    }
+  }
+
   function initNineRouterCharts(nrData) {
     if (nrData) currentNineRouterData = nrData;
     const data = currentNineRouterData || initialStats?.nine_router;
@@ -3874,6 +5231,7 @@
 
     initNineRouterModelChart(data);
     initNineRouterTimelineChart(data);
+    initSysAiTimelineChart(data);
   }
 
   function initNineRouterModelChart(data) {
@@ -3948,6 +5306,138 @@
         return;
       } catch (e) {
         console.error('9Router Model Chart error:', e);
+      }
+    }
+  }
+
+  function initSysAiTimelineChart(nrData) {
+    const canvas = document.getElementById('sysAiTimelineChart');
+    if (!canvas) return;
+
+    const data = nrData || currentNineRouterData || initialStats?.nine_router;
+    const hourly = (data?.hourly_timeline_24h || []);
+
+    let labels = [];
+    let tokens = [];
+    let costs = [];
+    let sumTokens = 0;
+
+    if (hourly.length > 0) {
+      labels = hourly.map(h => h.label || (h.timestamp ? h.timestamp.substring(11, 16) : ''));
+      tokens = hourly.map(h => h.tokens || 0);
+      costs = hourly.map(h => h.cost || 0);
+      sumTokens = tokens.reduce((a, b) => a + b, 0);
+    } else {
+      // Fallback: 24h Slots leer anzeigen
+      labels = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'];
+      tokens = [0, 0, 0, 0, 0, 0];
+      costs = [0, 0, 0, 0, 0, 0];
+    }
+
+    const totalEl = document.getElementById('sysAiChartTotal24h');
+    if (totalEl) {
+      const mTok = (sumTokens / 1_000_000).toFixed(2);
+      totalEl.innerHTML = `24h: <strong style="color:var(--c-primary);">${mTok}M Tok</strong>`;
+    }
+
+    if (typeof Chart !== 'undefined') {
+      try {
+        if (sysAiTimelineChart) {
+          sysAiTimelineChart.data.labels = labels;
+          sysAiTimelineChart.data.datasets[0].data = tokens;
+          sysAiTimelineChart.data.datasets[1].data = costs;
+          sysAiTimelineChart.update('none');
+          return;
+        }
+        const existing = Chart.getChart(canvas);
+        if (existing) {
+          try { existing.destroy(); } catch (e) {}
+        }
+        sysAiTimelineChart = new Chart(canvas, {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: 'Tokens (Std)',
+                data: tokens,
+                backgroundColor: 'rgba(235, 148, 58, 0.75)',
+                borderColor: '#eb943a',
+                borderWidth: 1,
+                borderRadius: 2,
+                yAxisID: 'y'
+              },
+              {
+                label: 'Kosten ($)',
+                type: 'line',
+                data: costs,
+                borderColor: '#faad44',
+                backgroundColor: '#faad44',
+                borderWidth: 1.5,
+                pointRadius: 1.5,
+                pointHoverRadius: 4,
+                tension: 0.25,
+                yAxisID: 'yCost'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 250 },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: '#000',
+                borderColor: '#eb943a',
+                borderWidth: 1,
+                titleFont: { family: 'Antonio', size: 12 },
+                bodyFont: { family: 'Share Tech Mono', size: 11 },
+                callbacks: {
+                  label: function(ctx) {
+                    if (ctx.dataset.yAxisID === 'yCost') {
+                      return ` Kosten: $${Number(ctx.raw || 0).toFixed(4)}`;
+                    }
+                    return ` Tokens: ${Number(ctx.raw || 0).toLocaleString()}`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { color: '#888', font: { family: 'Share Tech Mono', size: 9 }, maxRotation: 0 }
+              },
+              y: {
+                position: 'left',
+                grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                ticks: {
+                  color: '#888',
+                  font: { family: 'Share Tech Mono', size: 9 },
+                  callback: function(val) {
+                    if (val >= 1000000) return (val / 1000000).toFixed(1) + 'M';
+                    if (val >= 1000) return (val / 1000).toFixed(0) + 'k';
+                    return val;
+                  }
+                }
+              },
+              yCost: {
+                position: 'right',
+                grid: { display: false },
+                ticks: {
+                  color: '#faad44',
+                  font: { family: 'Share Tech Mono', size: 9 },
+                  callback: function(val) {
+                    return '$' + Number(val).toFixed(2);
+                  }
+                }
+              }
+            }
+          }
+        });
+        return;
+      } catch (e) {
+        console.error('SysAiTimelineChart error:', e);
       }
     }
   }
@@ -4404,7 +5894,7 @@
     }
   }
 
-  async function handleChatSubmit(event, fromVoice = false) {
+  async function handleChatSubmit(event) {
     if (event) event.preventDefault();
     if (isChatGenerating) return;
 
@@ -4430,18 +5920,8 @@
     if (sendLabel) sendLabel.textContent = 'TRANSMITTING...';
     if (loading) loading.style.display = 'flex';
     if (meta) meta.textContent = `TRANSMISSION IN BEARBEITUNG (${currentChatModel})...`;
-    if (fromVoice) setCommBadgeState('computing');
 
     let messagesToSend = [...chatHistory];
-    if (fromVoice || isVoiceLastInput) {
-      messagesToSend = [
-        {
-          role: 'system',
-          content: 'Du bist der LCARS Hauptcomputer eines Sternenflotten-Raumschiffs. Antworte auf Deutsch, präzise, sachlich und ruhig im Star Trek Computer-Stil. Halte deine Antwort auf maximal 2 bis 3 Sätze beschränkt, ohne Markdown-Formatierungen, da deine Antwort direkt über die Sprachausgabe vorgelesen wird.'
-        },
-        ...chatHistory
-      ];
-    }
 
     try {
       const resp = await fetch('/api/chat', {
@@ -4469,26 +5949,16 @@
           const toks = data.usage ? ` [Tokens: ${data.usage.total_tokens || 0}]` : '';
           meta.textContent = `TRANSMISSION EMPFANGEN // MODELL: ${data.model || currentChatModel}${toks}`;
         }
-
-        if (fromVoice || (voiceOutputEnabled && isVoiceLastInput)) {
-          speakLcarsText(assistantText);
-        } else {
-          setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-        }
       } else {
         const errorMsg = data.error || (data.message && data.message.content) || 'Unbekannter Fehler bei Kommunikation mit KI-Proxy.';
         appendChatMessage('assistant', errorMsg, currentChatModel, true);
         playLcarsError();
         if (meta) meta.textContent = `TRANSMISSIONSFEHLER (${resp.status})`;
-        if (fromVoice) speakLcarsText('Fehler bei Übertragung an Subraum-Relay.');
-        setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
       }
     } catch (e) {
       appendChatMessage('assistant', `Netzwerkfehler: Verbindung zum Backend fehlgeschlagen (${e.message})`, currentChatModel, true);
       playLcarsError();
       if (meta) meta.textContent = 'NETZWERKFEHLER BEI TRANSMISSION';
-      if (fromVoice) speakLcarsText('Netzwerkfehler bei Subraum-Transceiver.');
-      setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
     } finally {
       isChatGenerating = false;
       input.disabled = false;
@@ -4498,595 +5968,6 @@
       input.focus();
     }
   }
-
-  // ==========================================================================
-  // LCARS STAR TREK VOICE COMM-LINK ENGINE (STT, TTS, COMMANDS & VISUALIZER)
-  // ==========================================================================
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let voiceRecognition = null;
-  let isListening = false;
-  let isVoiceLastInput = false;
-  let voiceVizInterval = null;
-
-  let voiceInputEnabled = (localStorage.getItem('lcars-voice-in') !== 'false');
-  let voiceOutputEnabled = (localStorage.getItem('lcars-voice-out') !== 'false');
-  let wakeWordActive = (localStorage.getItem('lcars-wakeword') === 'true');
-
-  function initLcarsVoiceComm() {
-    updateVoiceUI();
-    populateVoices();
-    if (wakeWordActive && voiceInputEnabled && SpeechRecognition) {
-      setTimeout(() => {
-        startContinuousWakeWord();
-      }, 1200);
-    }
-  }
-
-  function setCommBadgeState(state) {
-    // state: 'idle' | 'listening' | 'speaking' | 'computing' | 'passive-listen'
-    const topBadge = document.getElementById('topCommBadge');
-    const topText = document.getElementById('topCommText');
-    const topIcon = document.getElementById('topCommIcon');
-    const chatBtn = document.getElementById('lcarsChatMicBtn');
-    const chatLabel = document.getElementById('lcarsChatMicLabel');
-    const hermesBtn = document.getElementById('hermesChatMicBtn');
-
-    [topBadge, chatBtn, hermesBtn].forEach(el => {
-      if (el) {
-        el.classList.remove('listening', 'speaking', 'computing', 'passive-listen');
-        if (state !== 'idle') el.classList.add(state);
-      }
-    });
-
-    if (topText && topIcon) {
-      if (state === 'listening') {
-        topIcon.textContent = '🔴';
-        topText.textContent = 'HÖRE ZU...';
-      } else if (state === 'speaking') {
-        topIcon.textContent = '🔊';
-        topText.textContent = 'TRANSMITTING';
-      } else if (state === 'computing') {
-        topIcon.textContent = '⚙️';
-        topText.textContent = 'COMPUTING...';
-      } else if (state === 'passive-listen') {
-        topIcon.textContent = '👂';
-        topText.textContent = "WAKE: 'COMPUTER'";
-      } else {
-        topIcon.textContent = '🎙️';
-        topText.textContent = 'COMM: BEREIT';
-      }
-    }
-
-    if (chatLabel) {
-      if (state === 'listening') chatLabel.textContent = 'HÖRE...';
-      else if (state === 'speaking') chatLabel.textContent = 'AUDIO';
-      else if (state === 'computing') chatLabel.textContent = 'WAIT...';
-      else chatLabel.textContent = 'COMM';
-    }
-  }
-
-  function startVoiceVisualizer(mode = 'listening') {
-    stopVoiceVisualizer();
-    const hud = document.getElementById('lcarsVoiceHud');
-    if (hud) hud.style.display = 'flex';
-    const bars = document.querySelectorAll('.lcars-voice-bar-col');
-    if (!bars.length) return;
-
-    voiceVizInterval = setInterval(() => {
-      bars.forEach(bar => {
-        const factor = mode === 'listening' ? 0.75 : 0.9;
-        const randomH = Math.floor(Math.random() * 16 * factor) + 4;
-        bar.style.height = randomH + 'px';
-        if (mode === 'speaking') {
-          bar.style.backgroundColor = 'var(--c-blue)';
-        } else if (mode === 'listening') {
-          bar.style.backgroundColor = '#ff5577';
-        } else {
-          bar.style.backgroundColor = 'var(--c-gold)';
-        }
-      });
-    }, 85);
-  }
-
-  function stopVoiceVisualizer() {
-    if (voiceVizInterval) {
-      clearInterval(voiceVizInterval);
-      voiceVizInterval = null;
-    }
-    const hud = document.getElementById('lcarsVoiceHud');
-    if (hud && !isListening) hud.style.display = 'none';
-    const bars = document.querySelectorAll('.lcars-voice-bar-col');
-    bars.forEach(bar => {
-      bar.style.height = '4px';
-      bar.style.backgroundColor = 'var(--c-gold)';
-    });
-  }
-
-  function populateVoices() {
-    if (!('speechSynthesis' in window)) return;
-    const voices = window.speechSynthesis.getVoices();
-    const select = document.getElementById('cfgVoiceSelect');
-    if (!select || !voices.length) return;
-
-    select.innerHTML = '';
-    const saved = localStorage.getItem('lcars-voice-name') || '';
-
-    const sorted = [...voices].sort((a, b) => {
-      const aDe = a.lang.startsWith('de') ? 0 : 1;
-      const bDe = b.lang.startsWith('de') ? 0 : 1;
-      if (aDe !== bDe) return aDe - bDe;
-      return a.name.localeCompare(b.name);
-    });
-
-    sorted.forEach(v => {
-      const opt = document.createElement('option');
-      opt.value = v.name;
-      opt.textContent = `${v.name} [${v.lang}]`;
-      if (v.name === saved) opt.selected = true;
-      select.appendChild(opt);
-    });
-  }
-
-  if ('speechSynthesis' in window) {
-    speechSynthesis.onvoiceschanged = populateVoices;
-  }
-
-  function getPreferredGermanVoice() {
-    if (!('speechSynthesis' in window)) return null;
-    const voices = window.speechSynthesis.getVoices();
-    const saved = localStorage.getItem('lcars-voice-name');
-    if (saved) {
-      const match = voices.find(v => v.name === saved);
-      if (match) return match;
-    }
-    const deVoices = voices.filter(v => v.lang.startsWith('de'));
-    return deVoices.find(v => v.name.includes('Google') || v.name.includes('Katja') || v.name.includes('Hedda') || v.name.includes('Natural') || v.name.includes('Neural') || v.name.includes('Amira') || v.name.includes('Marlena')) ||
-           deVoices.find(v => v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('weiblich')) ||
-           deVoices[0] ||
-           voices[0] || null;
-  }
-
-  function speakLcarsText(rawText, onComplete = null) {
-    if (!voiceOutputEnabled) {
-      if (onComplete) onComplete();
-      return;
-    }
-    if (!('speechSynthesis' in window)) {
-      if (onComplete) onComplete();
-      return;
-    }
-
-    try {
-      window.speechSynthesis.cancel();
-
-      let clean = rawText.replace(/```[\s\S]*?```/g, 'Codeblock im Hauptfenster.');
-      clean = clean.replace(/[*_`#]/g, '');
-      clean = clean.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-      clean = clean.replace(/https?:\/\/\S+/g, 'Link');
-      clean = clean.replace(/%/g, ' Prozent');
-      clean = clean.replace(/°C?/g, ' Grad');
-      clean = clean.replace(/\b([0-9]+)\s*W\b/g, '$1 Watt');
-      clean = clean.replace(/\b([0-9]+)\s*kW\b/g, '$1 Kilowatt');
-      clean = clean.replace(/\b([0-9]+)\s*Wh\b/g, '$1 Wattstunden');
-      clean = clean.replace(/\b([0-9]+)\s*kWh\b/g, '$1 Kilowattstunden');
-      clean = clean.replace(/\s+/g, ' ').trim();
-
-      if (!clean) {
-        if (onComplete) onComplete();
-        return;
-      }
-
-      const sentences = clean.match(/[^.!?]+[.!?]+/g) || [clean];
-      let spokenText = clean;
-      if (sentences.length > 3) {
-        spokenText = sentences.slice(0, 3).join(' ') + ' Weitere Telemetrie auf dem Hauptschirm dargestellt.';
-      }
-
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.lang = 'de-DE';
-      utterance.rate = 0.98;
-      utterance.pitch = 1.05;
-
-      const voice = getPreferredGermanVoice();
-      if (voice) utterance.voice = voice;
-
-      utterance.onstart = () => {
-        setCommBadgeState('speaking');
-        startVoiceVisualizer('speaking');
-      };
-
-      utterance.onend = () => {
-        setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-        stopVoiceVisualizer();
-        if (onComplete) onComplete();
-      };
-
-      utterance.onerror = () => {
-        setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-        stopVoiceVisualizer();
-        if (onComplete) onComplete();
-      };
-
-      playLcarsAcknowledge();
-      setTimeout(() => {
-        window.speechSynthesis.speak(utterance);
-      }, 150);
-    } catch (e) {
-      console.warn("TTS Fehler:", e);
-      setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-      stopVoiceVisualizer();
-      if (onComplete) onComplete();
-    }
-  }
-
-  function initSpeechRecognition() {
-    if (!SpeechRecognition) return null;
-    const rec = new SpeechRecognition();
-    rec.lang = 'de-DE';
-    rec.continuous = wakeWordActive;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-
-    rec.onstart = () => {
-      isListening = true;
-      setCommBadgeState(wakeWordActive ? 'passive-listen' : 'listening');
-    };
-
-    rec.onresult = (event) => {
-      let finalTranscript = '';
-      let interimTranscript = '';
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
-        } else {
-          interimTranscript += event.results[i][0].transcript;
-        }
-      }
-
-      const hudTranscript = document.getElementById('lcarsVoiceHudTranscript');
-      if (hudTranscript) {
-        hudTranscript.textContent = (finalTranscript || interimTranscript).trim();
-      }
-
-      if (wakeWordActive) {
-        const lower = (finalTranscript || interimTranscript).toLowerCase();
-        const match = lower.match(/\\b(computer|lcars)\\b(.*)/i);
-        if (match && finalTranscript) {
-          const command = match[2].trim();
-          playLcarsChirp();
-          if (command.length > 1) {
-            handleVoiceCommand(command);
-          } else {
-            speakLcarsText("Bereit für Befehle.");
-          }
-        }
-      } else {
-        if (finalTranscript && finalTranscript.trim().length > 0) {
-          handleVoiceCommand(finalTranscript.trim());
-        }
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (event.error !== 'no-speech' && event.error !== 'aborted') {
-        console.warn("SpeechRecognition Fehler:", event.error);
-        playLcarsError();
-      }
-      if (!wakeWordActive) {
-        stopVoiceComm();
-      }
-    };
-
-    rec.onend = () => {
-      isListening = false;
-      if (wakeWordActive && voiceInputEnabled) {
-        try { rec.start(); } catch(e) {}
-      } else {
-        stopVoiceComm();
-      }
-    };
-
-    return rec;
-  }
-
-  function startContinuousWakeWord() {
-    if (!SpeechRecognition || !voiceInputEnabled || !wakeWordActive) return;
-    try {
-      if (voiceRecognition) {
-        try { voiceRecognition.stop(); } catch(e) {}
-      }
-      voiceRecognition = initSpeechRecognition();
-      if (voiceRecognition) {
-        voiceRecognition.start();
-        setCommBadgeState('passive-listen');
-      }
-    } catch(e) {
-      console.warn("Konnte kontinuierliches Wake-Word nicht starten:", e);
-    }
-  }
-
-  async function requestMicPermission() {
-    playLcarsBeep(980, 1400);
-    if (!window.isSecureContext) {
-      playLcarsError();
-      const origin = window.location.origin;
-      alert("LCARS SICHERHEITSHINWEIS // KEIN HTTPS / UNSICHERER URSPRUNG:\\n\\nDer Browser sperrt das Mikrofon auf unverschlüsselten IP-Adressen (" + origin + ").\\n\\nSO GIBST DU ES FREI:\\n1) In Chrome/Edge eine neue Registerkarte öffnen:\\n   chrome://flags/#unsafely-treat-insecure-origin-as-secure\\n2) Dort genau diese Adresse eintragen:\\n   " + origin + "\\n3) Auf 'Enabled' stellen und Browser neu starten (Relaunch).\\n\\nAlternativ: Rufe das Dashboard über 'http://localhost:5000' (am Host) oder über HTTPS auf.");
-      return false;
-    }
-    try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(t => t.stop());
-        playLcarsAcknowledge();
-        alert("LCARS COMM-LINK // MIKROFON FREIGEGEBEN!\\n\\nDas Mikrofon ist jetzt autorisiert und betriebsbereit.");
-        updateVoiceUI();
-        return true;
-      }
-    } catch (e) {
-      playLcarsError();
-      alert("LCARS BERECHTIGUNG GEBLOCKT:\\n\\n" + e.message + "\\n\\nKlicke links neben der Webadresse auf das Schloss- oder Schieberegler-Icon und aktiviere 'Mikrofon: Zulassen'.");
-      return false;
-    }
-  }
-
-  function toggleVoiceListening(targetSubgroup = null) {
-    if (!window.isSecureContext) {
-      playLcarsError();
-      const origin = window.location.origin;
-      alert("LCARS SICHERHEITSHINWEIS // KEIN HTTPS / UNSICHERER URSPRUNG:\\n\\nDer Browser sperrt das Mikrofon auf unverschlüsselten IP-Adressen (" + origin + ").\\n\\nSO GIBST DU ES FREI:\\n1) In Chrome/Edge eine neue Registerkarte öffnen:\\n   chrome://flags/#unsafely-treat-insecure-origin-as-secure\\n2) Dort genau diese Adresse eintragen:\\n   " + origin + "\\n3) Auf 'Enabled' stellen und Browser neu starten (Relaunch).\\n\\nAlternativ: Rufe das Dashboard über 'http://localhost:5000' (am Host) oder über HTTPS auf.");
-      return;
-    }
-
-    if (!SpeechRecognition) {
-      playLcarsError();
-      alert("LCARS HINWEIS: Die Web Speech API ist in diesem Browser oder unter dieser URL nicht aktiv.\\nBitte verwende Google Chrome, Edge oder Safari und stelle sicher, dass die Seite über localhost, HTTPS oder mit der Chrome-Flag aufgerufen wird.");
-      return;
-    }
-
-    // Barge-in: Falls Computer gerade spricht, sofort stummschalten
-    if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      setCommBadgeState('idle');
-      stopVoiceVisualizer();
-      playLcarsBeep(440, 220);
-      return;
-    }
-
-    if (isListening && !wakeWordActive) {
-      stopVoiceComm();
-      playLcarsBeep(600, 300);
-      return;
-    }
-
-    playLcarsChirp();
-    if (targetSubgroup) {
-      activeAgentSubgroup = targetSubgroup;
-    }
-
-    if (wakeWordActive) {
-      try {
-        if (voiceRecognition) voiceRecognition.stop();
-      } catch(e) {}
-    }
-
-    voiceRecognition = initSpeechRecognition();
-
-    const hud = document.getElementById('lcarsVoiceHud');
-    const hudStatus = document.getElementById('lcarsVoiceHudStatus');
-    const hudTranscript = document.getElementById('lcarsVoiceHudTranscript');
-    if (hud) hud.style.display = 'flex';
-    if (hudStatus) hudStatus.textContent = '● ODN SUBRAUM-COMM // HÖRE ZU...';
-    if (hudTranscript) hudTranscript.textContent = 'Befehl sprechen...';
-
-    setCommBadgeState('listening');
-    startVoiceVisualizer('listening');
-
-    try {
-      voiceRecognition.start();
-    } catch (e) {
-      console.warn("Fehler beim Starten der Spracherkennung:", e);
-    }
-  }
-
-  function stopVoiceComm(userAborted = false) {
-    if (voiceRecognition && isListening) {
-      try { voiceRecognition.stop(); } catch(e) {}
-    }
-    isListening = false;
-    setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-    stopVoiceVisualizer();
-    if (userAborted) {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      playLcarsBeep(440, 220);
-    }
-  }
-
-  async function handleVoiceCommand(rawText) {
-    stopVoiceComm();
-    playLcarsAcknowledge();
-    setCommBadgeState('computing');
-    isVoiceLastInput = true;
-
-    const cleanText = rawText.trim();
-    const lower = cleanText.toLowerCase();
-
-    // 1. Stopp / Abbruch (Barge-In)
-    if (/^(stopp|halt|abbrechen|ruhe|computer ende|stille|stop|abbruch)$/i.test(lower)) {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-      playLcarsBeep(440, 220);
-      return;
-    }
-
-    // 2. Status / Systemstatus / Diagnose
-    if (/(status|statusbericht|systemstatus|diagnose|vitals|systemzustand)/i.test(lower)) {
-      switchCategory('system');
-      const cpu = document.getElementById('topCpuVal')?.textContent || 'nominal';
-      const ram = document.getElementById('topRamVal')?.textContent || 'nominal';
-      const temp = document.getElementById('topTempVal')?.textContent || 'optimal';
-      const disk = document.getElementById('topDiskVal')?.textContent || 'nominal';
-      const resp = `Statusbericht für Terminal 47: Prozessor bei ${cpu}, Arbeitsspeicher bei ${ram}, Festplatte ${disk}, Kerntemperatur ${temp}. Alle primären Systeme arbeiten nominal.`;
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS BORDCOMPUTER');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 3. Roter Alarm
-    if (/(roter? alarm|red alert|alarmstufe rot|gefechtsstationen|alarm auslösen)/i.test(lower)) {
-      isCurrentlyRedAlert = true;
-      document.documentElement.setAttribute('data-theme', 'redalert');
-      playRedAlertKlaxon();
-      const banner = document.getElementById('redAlertBanner');
-      if (banner) banner.style.display = 'block';
-      const reasonsEl = document.getElementById('redAlertReasons');
-      if (reasonsEl) reasonsEl.textContent = 'MANUELL AUTORISIERT VIA LCARS SPRACHSTEUERUNG';
-      const resp = "Roter Alarm autorisiert. Schutzschilde und Verteidigungsgitter aktiviert. Alle Stationen auf Gefechtsstationen.";
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS SICHERHEIT');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 4. Alarm aufheben
-    if (/(alarm aufheben|alarm beenden|entwarnung|normaler status|gelber alarm|alarm abbrechen)/i.test(lower)) {
-      isCurrentlyRedAlert = false;
-      document.documentElement.setAttribute('data-theme', lastUserTheme || 'classic');
-      const banner = document.getElementById('redAlertBanner');
-      if (banner) banner.style.display = 'none';
-      const resp = "Alarmstufe aufgehoben. Normalbetrieb wiederhergestellt.";
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS SICHERHEIT');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 5. Services / Webdienste
-    if (/(services|dienste|webdienste|server|laufende dienste)/i.test(lower)) {
-      switchCategory('services');
-      const count = document.getElementById('scanFoundCount')?.textContent || 'mehrere';
-      const resp = `Subraum-Verbindungen analysiert. Aktuell sind ${count} aktive Server auf den Frequenzen registriert.`;
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS SUBRAUM-COMM');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 6. Solar / Balkonkraftwerk / Energie
-    if (/(solar|akku|batterie|energie|strom|balkonkraftwerk|hausverbrauch)/i.test(lower)) {
-      switchCategory('solar');
-      const bat = document.getElementById('topBatVal')?.textContent || 'nicht erfasst';
-      const house = document.getElementById('topHouseVal')?.textContent || 'nicht erfasst';
-      const resp = `Energie-Status: Balkonkraftwerk-Speicher liegt bei ${bat}. Aktueller Hausverbrauch beträgt ${house}.`;
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS ENERGIE-MANAGEMENT');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 7. Netzwerk Scan
-    if (/(scan|scannen|suchlauf|netzwerk scannen|portscan)/i.test(lower)) {
-      switchCategory('services');
-      if (typeof triggerWebserverScan === 'function') {
-        triggerWebserverScan();
-      }
-      const resp = "ODN-Netzwerk-Scan nach aktiven Servern und Diensten initiiert.";
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS SCANNER');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 8. Farbschema Wechsel
-    const themeMatch = lower.match(/(farbschema|design|theme)\\s+(picard|nemesis|classic|lower decks|voyager)/i);
-    if (themeMatch) {
-      let th = themeMatch[2].toLowerCase().replace(/\\s+/g, '');
-      setLcarsTheme(th);
-      const resp = `LCARS Farbschema ${themeMatch[2].toUpperCase()} erfolgreich rekonfiguriert.`;
-      appendChatMessage('user', `🎙️ "${cleanText}"`);
-      appendChatMessage('assistant', resp, 'LCARS INTERFACE');
-      speakLcarsText(resp);
-      return;
-    }
-
-    // 9. Weiterleitung an KI-Agenten (Hermes oder 9Router)
-    if (activeAgentSubgroup === 'hermes') {
-      switchCategory('hermes');
-      const inp = document.getElementById('hermesChatInput');
-      if (inp) {
-        inp.value = cleanText;
-        await handleHermesChatSubmit(null, true);
-      }
-    } else {
-      switchCategory('9router');
-      const inp = document.getElementById('lcarsChatInput');
-      if (inp) {
-        inp.value = cleanText;
-        await handleChatSubmit(null, true);
-      }
-    }
-  }
-
-  function toggleVoiceInputSetting() {
-    voiceInputEnabled = !voiceInputEnabled;
-    localStorage.setItem('lcars-voice-in', voiceInputEnabled);
-    if (!voiceInputEnabled) {
-      stopVoiceComm();
-    } else if (wakeWordActive) {
-      startContinuousWakeWord();
-    }
-    updateVoiceUI();
-    playLcarsBeep(880, 1760);
-  }
-
-  function toggleVoiceOutputSetting() {
-    voiceOutputEnabled = !voiceOutputEnabled;
-    localStorage.setItem('lcars-voice-out', voiceOutputEnabled);
-    if (!voiceOutputEnabled && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    updateVoiceUI();
-    playLcarsBeep(880, 1760);
-  }
-
-  function toggleWakeWordSetting() {
-    wakeWordActive = !wakeWordActive;
-    localStorage.setItem('lcars-wakeword', wakeWordActive);
-    if (wakeWordActive && voiceInputEnabled) {
-      startContinuousWakeWord();
-    } else {
-      stopVoiceComm();
-    }
-    updateVoiceUI();
-    playLcarsBeep(980, 1400);
-  }
-
-  function onVoiceSelectChange(val) {
-    localStorage.setItem('lcars-voice-name', val);
-    playLcarsBeep(1100, 1600);
-  }
-
-  function testLcarsVoice() {
-    speakLcarsText("LCARS Audio-Transceiver online. Subraum-Kommunikation und Sprachausgabe nominal.");
-  }
-
-  function updateVoiceUI() {
-    const inLabel = document.getElementById('cfgVoiceInLabel');
-    const outLabel = document.getElementById('cfgVoiceOutLabel');
-    const wakeLabel = document.getElementById('cfgWakeWordLabel');
-    if (inLabel) inLabel.textContent = voiceInputEnabled ? 'SPRACHEINGABE: AKTIV' : 'SPRACHEINGABE: AUS';
-    if (outLabel) outLabel.textContent = voiceOutputEnabled ? 'SPRACHAUSGABE: AKTIV' : 'SPRACHAUSGABE: AUS';
-    if (wakeLabel) wakeLabel.textContent = wakeWordActive ? "WAKE-WORD 'COMPUTER': AKTIV" : "WAKE-WORD 'COMPUTER': AUS";
-    setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-  }
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (isListening || ('speechSynthesis' in window && window.speechSynthesis.speaking)) {
-        stopVoiceComm(true);
-      }
-    }
-  });
 
   // ==========================================================================
   // KI-AGENTEN SUBGRUPPEN & HERMES & ANTIGRAVITY IDE INTERFACE
@@ -5329,7 +6210,7 @@
     log.scrollTop = log.scrollHeight;
   }
 
-  async function handleHermesChatSubmit(e, fromVoice = false) {
+  async function handleHermesChatSubmit(e) {
     if (e) e.preventDefault();
     if (isHermesGenerating) return;
 
@@ -5353,7 +6234,6 @@
     if (sendLabel) sendLabel.textContent = 'WAIT...';
     if (loading) loading.style.display = 'flex';
     if (meta) meta.textContent = `HERMES VERARBEITET ANFRAGE AN '${currentHermesProfile.toUpperCase()}'...`;
-    if (fromVoice) setCommBadgeState('computing');
 
     try {
       const resp = await fetch('/api/hermes/chat', {
@@ -5371,25 +6251,16 @@
         appendHermesMessage('assistant', data.reply || 'Keine Antwort erhalten.', currentHermesProfile);
         playLcarsAcknowledge();
         if (meta) meta.textContent = `ANTWORT EMPFANGEN // AGENT: ${currentHermesProfile.toUpperCase()}`;
-        if (fromVoice || (voiceOutputEnabled && isVoiceLastInput)) {
-          speakLcarsText(data.reply || 'Keine Antwort erhalten.');
-        } else {
-          setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
-        }
       } else {
         const err = data.error || data.reply || 'Fehler bei Hermes Ausführung.';
         appendHermesMessage('assistant', err, currentHermesProfile, true);
         playLcarsError();
         if (meta) meta.textContent = 'HERMES AUSFÜHRUNGSFEHLER';
-        if (fromVoice) speakLcarsText('Fehler bei Ausführung des Hermes Agenten.');
-        setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
       }
     } catch (err) {
       appendHermesMessage('assistant', `Verbindungsfehler zu Hermes: ${err.message}`, currentHermesProfile, true);
       playLcarsError();
       if (meta) meta.textContent = 'NETZWERKFEHLER';
-      if (fromVoice) speakLcarsText('Netzwerkfehler bei Verbindung zu Hermes.');
-      setCommBadgeState(wakeWordActive ? 'passive-listen' : 'idle');
     } finally {
       isHermesGenerating = false;
       input.disabled = false;
@@ -5552,8 +6423,7 @@
     if (typeof isUserAllowedSection === 'function' && isUserAllowedSection(catId)) {
       return false;
     }
-    const isUnlocked = (sessionStorage.getItem('lcars_auth_unlocked') === 'true');
-    return currentLockedSections.includes(catId) && !isUnlocked;
+    return false;
   }
 
   async function fetchPermissionsStatus() {
@@ -5592,6 +6462,9 @@
     const cfgBtn = document.getElementById('btn-cat-config');
     if (cfgBtn) cfgBtn.style.display = canAccess('config') ? '' : 'none';
 
+    const pulsecastBtn = document.getElementById('btn-cat-pulsecast');
+    if (pulsecastBtn) pulsecastBtn.style.display = canAccess('pulsecast') ? '' : 'none';
+
     const devteamBtn = document.getElementById('btn-cat-devteam');
     if (devteamBtn) devteamBtn.style.display = canAccess('devteam') ? '' : 'none';
 
@@ -5602,15 +6475,11 @@
     if (researchBtn) researchBtn.style.display = canAccess('research') ? '' : 'none';
 
     // AI sub-sections
-    const aiSubSections = ['9router', 'hermes', 'ide', 'ai-info', 'gemini_live', 'agents'];
+    const aiSubSections = ['ai-info', 'db'];
     let anyAiAllowed = canAccess('ai');
     aiSubSections.forEach(secId => {
       const btn = document.getElementById('btn-cat-' + secId);
       if (!btn) return;
-      if (secId === 'agents') {
-        btn.style.display = 'none';
-        return;
-      }
       const allowed = canAccess(secId);
       if (allowed) anyAiAllowed = true;
       btn.style.display = allowed ? '' : 'none';
@@ -5619,7 +6488,7 @@
     if (aiGroup) aiGroup.style.display = anyAiAllowed ? '' : 'none';
 
     // Personal sub-sections
-    const personalSubSections = ['fantasy', 'solar', 'homeassistant', 'cycle', 'pulsecast'];
+    const personalSubSections = ['fantasy', 'solar', 'heating', 'house'];
     let anyPersonalAllowed = canAccess('personal');
     personalSubSections.forEach(secId => {
       const btn = document.getElementById('btn-cat-' + secId);
@@ -5643,8 +6512,8 @@
     // If current category is not allowed, switch to first allowed category
     if (!canAccess(currentCategory)) {
       const priorityOrder = [
-        'system', 'services', 'ai', '9router', 'hermes', 'ide', 'ai-info', 'gemini_live',
-        'config', 'personal', 'fantasy', 'solar', 'homeassistant', 'cycle', 'pulsecast', 'devteam'
+        'system', 'services', 'ai', '9router', 'hermes', 'ide', 'ai-info',
+        'config', 'personal', 'fantasy', 'solar', 'heating', 'house', 'homeassistant', 'cycle', 'pulsecast', 'devteam'
       ];
       const fallback = priorityOrder.find(cat => canAccess(cat));
       if (fallback) {
@@ -5668,7 +6537,7 @@
     if (icon) icon.textContent = '🛡️';
 
     // Check the checkboxes for currentLockedSections
-    const allSections = ['system', 'services', 'ai', '9router', 'hermes', 'ide', 'agents', 'ai-info', 'config', 'fantasy', 'personal', 'solar', 'homeassistant', 'cycle', 'pulsecast', 'gemini_live', 'devteam', 'knowledge', 'research'];
+    const allSections = ['system', 'services', 'ai', '9router', 'hermes', 'ide', 'agents', 'ai-info', 'config', 'fantasy', 'personal', 'solar', 'homeassistant', 'cycle', 'pulsecast', 'devteam', 'knowledge', 'research'];
     allSections.forEach(secId => {
       const cb = document.getElementById('permLock_' + secId);
       if (cb) {
@@ -5862,7 +6731,7 @@
   }
 
   // ==========================================================================
-  // LCARS CENTRAL USER & ACCESS MANAGEMENT CONTROLLER (*.PIMMEL.SITE)
+  // LCARS CENTRAL USER & ACCESS MANAGEMENT CONTROLLER (*.DRAGONHOUSE.SPACE)
   // ==========================================================================
   var lcarsUsersList = [];
   var lcarsAvailableServices = [
@@ -5879,14 +6748,13 @@
     { key: 'hermes', name: 'Hermes Agent', group: 'ai' },
     { key: 'ide', name: 'Antigravity IDE', group: 'ai' },
     { key: 'ai-info', name: 'KI-Info', group: 'ai' },
-    { key: 'gemini_live', name: 'Subraum Comm', group: 'ai' },
     { key: 'config', name: 'Config & Benutzer', group: 'main' },
     { key: 'personal', name: 'Persönlich (Alle)', group: 'personal' },
     { key: 'fantasy', name: 'Fantasy Bundesliga', group: 'personal' },
     { key: 'solar', name: 'Solar Ertrag', group: 'personal' },
     { key: 'homeassistant', name: 'Home Assistant', group: 'personal' },
     { key: 'cycle', name: 'Zyklus-Tracker', group: 'personal' },
-    { key: 'pulsecast', name: 'PulseCast Hub', group: 'personal' },
+    { key: 'pulsecast', name: 'PulseCast Hub', group: 'main' },
     { key: 'devteam', name: 'Dev-Team Kanban', group: 'main' },
     { key: 'knowledge', name: 'Wissensdatenbank', group: 'main' },
     { key: 'research', name: 'Research-Rubrik', group: 'main' }
@@ -5919,7 +6787,7 @@
     });
 
     html += '<div style="grid-column: 1 / -1; font-size:0.75rem; font-weight:700; color:var(--c-gold); margin-top:0.6rem; margin-bottom:0.25rem; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:2px;">' +
-      'EXTERNE WEBSERVICES (*.PIMMEL.SITE)</div>';
+      'EXTERNE WEBSERVICES (*.DRAGONHOUSE.SPACE)</div>';
 
     lcarsAvailableServices.forEach(s => {
       const subLabel = s.subdomain ? ' (' + escapeHtml(s.subdomain) + ')' : '';
@@ -6006,7 +6874,6 @@
       'hermes': 'HERMES',
       'ide': 'IDE',
       'ai-info': 'KI-INFO',
-      'gemini_live': 'SUBRAUM',
       'config': 'CONFIG',
       'personal': 'PERSÖNLICH (ALLE)',
       'fantasy': 'FANTASY',
@@ -7274,6 +8141,7 @@
   // Window Resize Listener
   window.addEventListener('resize', () => {
     if (historyChart) historyChart.resize();
+    if (sysAiTimelineChart) sysAiTimelineChart.resize();
     else {
       const c = document.getElementById('historyChart');
       if (c) renderNativeHistoryChart(c, currentHistorySamples);
@@ -7334,6 +8202,739 @@
     }
     updatePulsecastStatusBadge();
     return pulsecastIsOnline;
+  }
+
+  // --- LCARS GPS MAP & TELEMETRIE ---
+  let fitnessGpsMap = null;
+  let fitnessGpsPolyline = null;
+  let fitnessGpsMarkersLayer = null;
+  let currentFitnessMapRange = 'day';
+
+  function setFitnessMapRange(range) {
+    currentFitnessMapRange = range;
+    const btnDay = document.getElementById('btnFitnessMapDay');
+    const btnWeek = document.getElementById('btnFitnessMapWeek');
+    if (btnDay && btnWeek) {
+      const isDay = range === 'day';
+      btnDay.style.background = isDay ? 'var(--c-blue, #44aaff)' : 'transparent';
+      btnDay.style.color = isDay ? '#000' : '#aaa';
+      btnWeek.style.background = !isDay ? 'var(--c-blue, #44aaff)' : 'transparent';
+      btnWeek.style.color = !isDay ? '#000' : '#aaa';
+    }
+    loadFitnessLocationTrack(range);
+  }
+  window.setFitnessMapRange = setFitnessMapRange;
+
+  function initFitnessGpsMap() {
+    const mapEl = document.getElementById('fitnessGpsMap');
+    if (!mapEl) return false;
+    if (fitnessGpsMap) return true;
+
+    if (typeof L === 'undefined') {
+      const fallback = document.getElementById('fitnessMapFallback');
+      const msg = document.getElementById('fitnessMapFallbackMsg');
+      if (fallback) fallback.style.display = 'flex';
+      if (msg) msg.textContent = 'Leaflet.js nicht verfügbar (Offline-Modus).';
+      return false;
+    }
+
+    try {
+      fitnessGpsMap = L.map('fitnessGpsMap', {
+        zoomControl: true,
+        attributionControl: true
+      }).setView([51.90, 8.38], 13);
+
+      // Standard OpenStreetMap mit Dark-Invertierung via LCARS CSS (benötigt garantiert keinen API Key)
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" style="color:var(--c-gold)">OpenStreetMap</a>'
+      }).addTo(fitnessGpsMap);
+
+      fitnessGpsMarkersLayer = L.layerGroup().addTo(fitnessGpsMap);
+      return true;
+    } catch (e) {
+      console.warn('initFitnessGpsMap failed:', e);
+      return false;
+    }
+  }
+
+  async function loadFitnessLocationTrack(range) {
+    range = range || currentFitnessMapRange || 'day';
+    const fallback = document.getElementById('fitnessMapFallback');
+    try {
+      const resp = await fetch(`/api/fitness/location-track?range=${encodeURIComponent(range)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.success) return;
+
+      // 1. Stats Badge
+      const distEl = document.getElementById('fitnessMapDistanceText');
+      if (distEl) distEl.textContent = `${(data.total_distance_km || 0).toFixed(2)} km`;
+      const ptsEl = document.getElementById('fitnessMapPointsCountText');
+      if (ptsEl) ptsEl.textContent = `${data.point_count || 0}`;
+      const syncEl = document.getElementById('fitnessMapLastSyncText');
+      if (syncEl) syncEl.textContent = data.sync_time || new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      const posEl = document.getElementById('fitnessMapCurrentPosText');
+      if (posEl && data.last_location) {
+        posEl.textContent = `${data.last_location.label || data.last_location.state || '--'} (${data.last_location.lat.toFixed(4)}°, ${data.last_location.lon.toFixed(4)}°)`;
+      }
+
+      // Update Location Table & Counter
+      const points = data.points || [];
+      const locTbody = document.getElementById('fitnessLocationTableBody');
+      const locCountEl = document.getElementById('fitnessLocationCount');
+      if (locCountEl) locCountEl.textContent = `${points.length} POSITIONEN`;
+      if (locTbody && points.length > 0) {
+        const displayPoints = [...points].reverse().slice(0, 50);
+        locTbody.innerHTML = displayPoints.map(row => {
+          const latLon = (row.lat != null && row.lon != null)
+            ? `${row.lat.toFixed(4)}°, ${row.lon.toFixed(4)}°`
+            : '--';
+          const acc = row.accuracy != null ? `±${Math.round(row.accuracy)}m` : '--';
+          const stBadge = row.state === 'home'
+            ? '<span style="color:#44dd88; font-weight:700;">ZUHAUSE</span>'
+            : '<span style="color:var(--c-blue); font-weight:700;">UNTERWEGS</span>';
+          return `
+            <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+              <td style="padding:0.6rem; color:#aaa;">${row.datetime_str || row.time_str || '--'}</td>
+              <td style="padding:0.6rem;">${stBadge}</td>
+              <td style="padding:0.6rem; color:var(--c-gold); font-weight:700;">${row.label || row.state}</td>
+              <td style="padding:0.6rem; color:#88ccff;">${latLon}</td>
+              <td style="padding:0.6rem; color:#888;">${acc}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // 2. Render on Map
+      if (!initFitnessGpsMap()) {
+        if (fallback) {
+          fallback.style.display = 'flex';
+          const msg = document.getElementById('fitnessMapFallbackMsg');
+          if (msg) msg.textContent = `Standort-Telemetrie aktiv: ${data.point_count || 0} Wegpunkte, ${(data.total_distance_km || 0).toFixed(2)} km`;
+        }
+        return;
+      }
+      if (fallback) fallback.style.display = 'none';
+
+      if (fitnessGpsPolyline) {
+        fitnessGpsMap.removeLayer(fitnessGpsPolyline);
+        fitnessGpsPolyline = null;
+      }
+      if (fitnessGpsMarkersLayer) {
+        fitnessGpsMarkersLayer.clearLayers();
+      }
+
+      if (points.length === 0) return;
+
+      const latLngs = points.map(p => [p.lat, p.lon]);
+
+      // Route Polyline
+      fitnessGpsPolyline = L.polyline(latLngs, {
+        color: '#00ccff',
+        weight: 4,
+        opacity: 0.85,
+        smoothFactor: 1
+      }).addTo(fitnessGpsMap);
+
+      // Start Marker
+      const startP = points[0];
+      const startIcon = L.divIcon({
+        className: 'lcars-gps-start-marker-wrapper',
+        html: '<div class="lcars-gps-start-marker" title="START"></div>',
+        iconSize: [12, 12],
+        iconAnchor: [6, 6]
+      });
+      L.marker([startP.lat, startP.lon], { icon: startIcon })
+        .bindPopup(`
+          <div style="font-family:var(--mono-family, monospace);">
+            <div style="color:var(--c-gold, #ffaa00); font-weight:700; margin-bottom:2px;">[ STARTPUNKT ]</div>
+            <div>Zeit: ${startP.datetime_str || startP.time_str || '--'}</div>
+            <div>Ort: ${startP.label || startP.state}</div>
+            <div>Koord: ${startP.lat.toFixed(5)}°, ${startP.lon.toFixed(5)}°</div>
+          </div>
+        `)
+        .addTo(fitnessGpsMarkersLayer);
+
+      // Intermediate Waypoints (sample max 25 markers to keep view crisp)
+      const step = Math.max(1, Math.floor(points.length / 25));
+      for (let i = 1; i < points.length - 1; i += step) {
+        const wp = points[i];
+        const isStop = wp.speed === 0 || wp.speed == null;
+        L.circleMarker([wp.lat, wp.lon], {
+          radius: isStop ? 4 : 3,
+          fillColor: isStop ? '#ffaa00' : '#44aaff',
+          color: '#000',
+          weight: 1,
+          fillOpacity: 0.85
+        })
+        .bindPopup(`
+          <div style="font-family:var(--mono-family, monospace);">
+            <div style="color:var(--c-blue, #44aaff); font-weight:700; margin-bottom:2px;">[ WEGPUNKT ${i + 1} ]</div>
+            <div>Zeit: ${wp.datetime_str || wp.time_str || '--'}</div>
+            <div>Ort: ${wp.label || wp.state}</div>
+            <div>Koord: ${wp.lat.toFixed(5)}°, ${wp.lon.toFixed(5)}°</div>
+            <div>Genauigkeit: ${wp.accuracy != null ? '±' + wp.accuracy + 'm' : '--'}</div>
+          </div>
+        `)
+        .addTo(fitnessGpsMarkersLayer);
+      }
+
+      // Live / Current Position Marker (Pulsing)
+      const lastP = points[points.length - 1];
+      const liveIcon = L.divIcon({
+        className: 'lcars-gps-live-marker-wrapper',
+        html: '<div class="lcars-gps-live-marker" title="LIVE POSITION"></div>',
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+      L.marker([lastP.lat, lastP.lon], { icon: liveIcon })
+        .bindPopup(`
+          <div style="font-family:var(--mono-family, monospace);">
+            <div style="color:#44dd88; font-weight:700; margin-bottom:2px;">[ LIVE POSITION ]</div>
+            <div>Zeit: ${lastP.datetime_str || lastP.time_str || '--'}</div>
+            <div>Ort: ${lastP.label || lastP.state}</div>
+            <div>Koord: ${lastP.lat.toFixed(5)}°, ${lastP.lon.toFixed(5)}°</div>
+            <div>Genauigkeit: ${lastP.accuracy != null ? '±' + lastP.accuracy + 'm' : '--'}</div>
+          </div>
+        `)
+        .addTo(fitnessGpsMarkersLayer);
+
+      // Fit map bounds
+      if (latLngs.length > 1) {
+        fitnessGpsMap.fitBounds(fitnessGpsPolyline.getBounds(), { padding: [35, 35], maxZoom: 16 });
+      } else {
+        fitnessGpsMap.setView([lastP.lat, lastP.lon], 15);
+      }
+      setTimeout(() => {
+        if (fitnessGpsMap) fitnessGpsMap.invalidateSize();
+      }, 200);
+    } catch (e) {
+      console.warn('loadFitnessLocationTrack error:', e);
+    }
+  }
+  window.loadFitnessLocationTrack = loadFitnessLocationTrack;
+
+  // --- LCARS FITNESS & BIOMETRIE TELEMETRIE ---
+  let fitnessHeartRateChartInstance = null;
+  let fitnessSleepTrendChartInstance = null;
+  let fitnessPulseTrendChartInstance = null;
+  let fitnessStepsTrendChartInstance = null;
+  let currentFitnessPeriod = '7d';
+
+  function setFitnessPeriod(period) {
+    currentFitnessPeriod = period;
+    const btn7d = document.getElementById('btnFitnessPeriod7d');
+    const btn4w = document.getElementById('btnFitnessPeriod4w');
+    const btn3m = document.getElementById('btnFitnessPeriod3m');
+
+    if (btn7d && btn4w && btn3m) {
+      btn7d.style.background = period === '7d' ? 'var(--c-gold)' : 'transparent';
+      btn7d.style.color = period === '7d' ? '#000' : '#aaa';
+      btn4w.style.background = period === '4w' ? 'var(--c-gold)' : 'transparent';
+      btn4w.style.color = period === '4w' ? '#000' : '#aaa';
+      btn3m.style.background = period === '3m' ? 'var(--c-gold)' : 'transparent';
+      btn3m.style.color = period === '3m' ? '#000' : '#aaa';
+    }
+
+    loadFitnessTrends(period);
+  }
+
+  async function loadFitnessTrends(period) {
+    try {
+      const resp = await fetch(`/api/fitness/trends?period=${period || currentFitnessPeriod}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        renderFitnessTrends(data);
+      }
+    } catch (e) {
+      console.error('Fehler beim Laden der Fitness-Trends:', e);
+    }
+  }
+
+  function renderFitnessTrends(data) {
+    if (!data || !data.records) return;
+    const records = data.records;
+    const labels = records.map(r => {
+      const parts = (r.day || '').split('-');
+      return parts.length === 3 ? `${parts[2]}.${parts[1]}.` : (r.day || '');
+    });
+
+    const sleepHours = records.map(r => r.sleep_minutes ? +(r.sleep_minutes / 60).toFixed(1) : 0);
+    const pulseAvg = records.map(r => r.avg_heart_rate != null ? Math.round(r.avg_heart_rate) : null);
+    const pulseMin = records.map(r => r.min_heart_rate != null ? Math.round(r.min_heart_rate) : null);
+    const pulseMax = records.map(r => r.max_heart_rate != null ? Math.round(r.max_heart_rate) : null);
+    const stepsData = records.map(r => r.steps || 0);
+
+    // Summary texts
+    const avgSleepEl = document.getElementById('fitnessSleepTrendAvg');
+    if (avgSleepEl && data.summary) avgSleepEl.textContent = `Ø ${data.summary.avg_sleep_str}`;
+    const avgPulseEl = document.getElementById('fitnessPulseTrendAvg');
+    if (avgPulseEl && data.summary && data.summary.avg_heart_rate) {
+      avgPulseEl.textContent = `Ø ${Math.round(data.summary.avg_heart_rate)} BPM`;
+    }
+    const avgStepsEl = document.getElementById('fitnessStepsTrendAvg');
+    if (avgStepsEl && data.summary) {
+      avgStepsEl.textContent = `Ø ${(data.summary.avg_steps || 0).toLocaleString('de-DE')}`;
+    }
+
+    // 1. Sleep Chart
+    const sleepCanvas = document.getElementById('fitnessSleepTrendChart');
+    if (sleepCanvas && typeof Chart !== 'undefined') {
+      if (fitnessSleepTrendChartInstance) {
+        fitnessSleepTrendChartInstance.data.labels = labels;
+        fitnessSleepTrendChartInstance.data.datasets[0].data = sleepHours;
+        fitnessSleepTrendChartInstance.update('none');
+      } else {
+        fitnessSleepTrendChartInstance = new Chart(sleepCanvas, {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: 'Schlaf (h)',
+              data: sleepHours,
+              borderColor: '#88aaff',
+              backgroundColor: 'rgba(136, 170, 255, 0.2)',
+              borderWidth: 2,
+              pointRadius: records.length > 30 ? 1 : 3,
+              fill: true,
+              tension: 0.3
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => `Schlafdauer: ${ctx.parsed.y} Stunden`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#888', maxTicksLimit: 10 } },
+              y: { suggestedMin: 0, suggestedMax: 10, grid: { color: 'rgba(255, 255, 255, 0.08)' }, ticks: { color: '#88aaff' } }
+            }
+          }
+        });
+      }
+    }
+
+    // 2. Pulse Chart
+    const pulseCanvas = document.getElementById('fitnessPulseTrendChart');
+    if (pulseCanvas && typeof Chart !== 'undefined') {
+      if (fitnessPulseTrendChartInstance) {
+        fitnessPulseTrendChartInstance.data.labels = labels;
+        fitnessPulseTrendChartInstance.data.datasets[0].data = pulseAvg;
+        fitnessPulseTrendChartInstance.data.datasets[1].data = pulseMin;
+        fitnessPulseTrendChartInstance.data.datasets[2].data = pulseMax;
+        fitnessPulseTrendChartInstance.update('none');
+      } else {
+        fitnessPulseTrendChartInstance = new Chart(pulseCanvas, {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: 'Schnitt',
+                data: pulseAvg,
+                borderColor: '#ff6688',
+                backgroundColor: 'rgba(255, 102, 136, 0.15)',
+                borderWidth: 2,
+                pointRadius: records.length > 30 ? 1 : 3,
+                tension: 0.2
+              },
+              {
+                label: 'Min',
+                data: pulseMin,
+                borderColor: '#44aaff',
+                borderDash: [4, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0.2
+              },
+              {
+                label: 'Max',
+                data: pulseMax,
+                borderColor: '#ff4444',
+                borderDash: [4, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0.2
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: true, labels: { color: '#aaa', boxWidth: 12 } }
+            },
+            scales: {
+              x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#888', maxTicksLimit: 10 } },
+              y: { suggestedMin: 45, suggestedMax: 120, grid: { color: 'rgba(255, 255, 255, 0.08)' }, ticks: { color: '#ff88aa' } }
+            }
+          }
+        });
+      }
+    }
+
+    // 3. Steps Chart
+    const stepsCanvas = document.getElementById('fitnessStepsTrendChart');
+    if (stepsCanvas && typeof Chart !== 'undefined') {
+      if (fitnessStepsTrendChartInstance) {
+        fitnessStepsTrendChartInstance.data.labels = labels;
+        fitnessStepsTrendChartInstance.data.datasets[0].data = stepsData;
+        fitnessStepsTrendChartInstance.update('none');
+      } else {
+        fitnessStepsTrendChartInstance = new Chart(stepsCanvas, {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: 'Schritte',
+              data: stepsData,
+              backgroundColor: 'rgba(255, 170, 0, 0.65)',
+              borderColor: 'var(--c-gold)',
+              borderWidth: 1
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => `Schritte: ${(ctx.parsed.y || 0).toLocaleString('de-DE')}`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#888', maxTicksLimit: 10 } },
+              y: { suggestedMin: 0, grid: { color: 'rgba(255, 255, 255, 0.08)' }, ticks: { color: 'var(--c-gold)' } }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  function renderFitnessHeartRateChart(hrHistory) {
+    const canvas = document.getElementById('fitnessHeartRateChart');
+    if (!canvas || typeof Chart === 'undefined') return;
+
+    const countEl = document.getElementById('fitnessChartPointCount');
+    if (countEl) countEl.textContent = `${(hrHistory || []).length} DATENPUNKTE`;
+
+    if (!hrHistory || hrHistory.length === 0) {
+      if (fitnessHeartRateChartInstance) {
+        fitnessHeartRateChartInstance.destroy();
+        fitnessHeartRateChartInstance = null;
+      }
+      return;
+    }
+
+    const labels = hrHistory.map(h => h.time_str || '');
+    const dataPoints = hrHistory.map(h => h.bpm);
+
+    if (fitnessHeartRateChartInstance) {
+      fitnessHeartRateChartInstance.data.labels = labels;
+      fitnessHeartRateChartInstance.data.datasets[0].data = dataPoints;
+      fitnessHeartRateChartInstance.update('none');
+      return;
+    }
+
+    fitnessHeartRateChartInstance = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Puls (BPM)',
+          data: dataPoints,
+          borderColor: '#ff4466',
+          backgroundColor: 'rgba(255, 68, 102, 0.15)',
+          borderWidth: 2,
+          pointRadius: hrHistory.length > 30 ? 1 : 3,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#ff88aa',
+          fill: true,
+          tension: 0.25
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 300 },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(15, 5, 10, 0.95)',
+            titleColor: '#ff88aa',
+            bodyColor: '#ffffff',
+            borderColor: '#ff4466',
+            borderWidth: 1,
+            callbacks: {
+              label: ctx => `Puls: ${ctx.parsed.y} BPM`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+            ticks: {
+              color: '#888888',
+              font: { family: 'Share Tech Mono', size: 10 },
+              maxTicksLimit: 12
+            }
+          },
+          y: {
+            suggestedMin: 45,
+            suggestedMax: 120,
+            grid: { color: 'rgba(255, 255, 255, 0.08)' },
+            ticks: {
+              color: '#ff88aa',
+              font: { family: 'Share Tech Mono', size: 11 }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  async function loadFitnessData() {
+    try {
+      const resp = await fetch('/api/fitness/summary');
+      if (resp.ok) {
+        const data = await resp.json();
+        updateFitnessUI(data);
+      }
+      loadFitnessTrends(currentFitnessPeriod);
+      loadFitnessLocationTrack(currentFitnessMapRange);
+    } catch (e) {
+      console.error('Fehler beim Laden der Fitnessdaten:', e);
+    }
+  }
+
+  function updateFitnessUI(data) {
+    if (!data) return;
+    const today = data.today || {};
+    const sleepDetails = data.sleep_details || {};
+
+    // Schlaf Detail Panel (Letzte Nacht)
+    const sDurDetail = document.getElementById('fitnessSleepDurationDetail');
+    if (sDurDetail) sDurDetail.textContent = sleepDetails.duration_str || '--';
+    const sScoreDetail = document.getElementById('fitnessSleepScoreDetail');
+    if (sScoreDetail) {
+      sScoreDetail.textContent = sleepDetails.sleep_score != null ? `Score: ${sleepDetails.sleep_score} / 100` : 'Score: -- / 100';
+    }
+    const sBedtime = document.getElementById('fitnessSleepBedtime');
+    if (sBedtime) sBedtime.textContent = sleepDetails.bedtime || '--:--';
+    const sWakeup = document.getElementById('fitnessSleepWakeuptime');
+    if (sWakeup) sWakeup.textContent = sleepDetails.wakeuptime || '--:--';
+    const sQualityText = document.getElementById('fitnessSleepQualityText');
+    if (sQualityText) sQualityText.textContent = sleepDetails.sleep_quality || 'OPTIMAL';
+    const sQualityBadge = document.getElementById('fitnessSleepQualityBadge');
+    if (sQualityBadge) sQualityBadge.textContent = `QUALITÄT: ${sleepDetails.sleep_quality || '--'}`;
+    const stepsEl = document.getElementById('fitnessCardSteps');
+    if (stepsEl) stepsEl.textContent = (today.steps || 0).toLocaleString('de-DE');
+
+    const bpmEl = document.getElementById('fitnessCardHeart');
+    if (bpmEl) {
+      if (today.avg_heart_rate) {
+        bpmEl.innerHTML = `${Math.round(today.avg_heart_rate)} <span style="font-size:1.1rem;">BPM</span>`;
+      } else {
+        bpmEl.innerHTML = `-- <span style="font-size:1.1rem;">BPM</span>`;
+      }
+    }
+
+    const rangeEl = document.getElementById('fitnessCardHeartRange');
+    if (rangeEl && today.min_heart_rate && today.max_heart_rate) {
+      rangeEl.textContent = `Min: ${Math.round(today.min_heart_rate)} / Max: ${Math.round(today.max_heart_rate)} BPM`;
+    }
+
+    const calEl = document.getElementById('fitnessCardCalories');
+    if (calEl) {
+      if (today.calories_burned) {
+        calEl.innerHTML = `${Math.round(today.calories_burned)} <span style="font-size:1.1rem;">KCAL</span>`;
+      } else {
+        calEl.innerHTML = `-- <span style="font-size:1.1rem;">KCAL</span>`;
+      }
+    }
+
+    const sleepEl = document.getElementById('fitnessCardSleep');
+    if (sleepEl) {
+      if (today.sleep_minutes) {
+        const h = Math.floor(today.sleep_minutes / 60);
+        const m = today.sleep_minutes % 60;
+        sleepEl.textContent = `${h}h ${m}m`;
+      } else {
+        sleepEl.textContent = `--`;
+      }
+    }
+
+    // Personal overview card badges
+    const pSteps = document.getElementById('personalFitnessSteps');
+    if (pSteps) pSteps.textContent = (today.steps || 0).toLocaleString('de-DE');
+    const pBpm = document.getElementById('personalFitnessBpm');
+    if (pBpm) {
+      pBpm.textContent = today.avg_heart_rate ? `${Math.round(today.avg_heart_rate)} bpm` : '-- bpm';
+    }
+
+    // Live Telemetry Integration
+    const live = data.live || {};
+    const liveBpm = live.heart_rate;
+    const traffic = live.traffic_light || {};
+
+    // 1. Personal Overview Telemetry Card
+    const pLiveBpm = document.getElementById('personalLiveBpm');
+    if (pLiveBpm) {
+      pLiveBpm.textContent = liveBpm ? `${Math.round(liveBpm)} BPM` : '-- BPM';
+    }
+    const pTrafficBadge = document.getElementById('personalHeartRateTrafficBadge');
+    if (pTrafficBadge) {
+      pTrafficBadge.textContent = traffic.label || 'OPTIMAL';
+      pTrafficBadge.style.background = traffic.color || '#44dd88';
+      pTrafficBadge.style.color = (traffic.status === 'yellow' || traffic.status === 'green') ? '#000' : '#fff';
+    }
+    const pLocation = document.getElementById('personalLiveLocation');
+    if (pLocation) {
+      pLocation.textContent = live.location?.label || '--';
+    }
+    const pBattery = document.getElementById('personalLiveBattery');
+    if (pBattery) {
+      pBattery.textContent = live.battery_level != null ? `${live.battery_level} %` : '-- %';
+    }
+    const pBand = document.getElementById('personalLiveBandStatus');
+    if (pBand) {
+      pBand.textContent = live.band_connected ? 'VERBUNDEN' : 'GETRENNT';
+      pBand.style.color = live.band_connected ? '#44dd88' : '#ff4444';
+    }
+
+    // 2. Fitness Section Live Pulse & Traffic Light
+    const fLivePulse = document.getElementById('fitnessLivePulseValue');
+    if (fLivePulse) {
+      fLivePulse.textContent = liveBpm ? Math.round(liveBpm) : '--';
+    }
+    const fRestingPulse = document.getElementById('fitnessRestingPulseValue');
+    if (fRestingPulse) {
+      fRestingPulse.textContent = live.resting_heart_rate ? Math.round(live.resting_heart_rate) : '--';
+    }
+    const fBandInfo = document.getElementById('fitnessLiveBandInfo');
+    if (fBandInfo) {
+      fBandInfo.textContent = `MI BAND: ${live.band_connected ? (live.band_name || 'VERBUNDEN') : 'GETRENNT'}`;
+    }
+    const fBatteryInfo = document.getElementById('fitnessLiveBatteryInfo');
+    if (fBatteryInfo) {
+      fBatteryInfo.textContent = `AKKU: ${live.battery_level != null ? live.battery_level + '%' : '--%'}`;
+    }
+    const fTrafficText = document.getElementById('fitnessTrafficStatusText');
+    if (fTrafficText) {
+      fTrafficText.textContent = traffic.label || 'OPTIMAL';
+      fTrafficText.style.color = traffic.color || '#44dd88';
+    }
+
+    // Update 3 Traffic Lamps
+    const lampGreen = document.getElementById('trafficLightGreen');
+    const lampYellow = document.getElementById('trafficLightYellow');
+    const lampRed = document.getElementById('trafficLightRed');
+    if (lampGreen && lampYellow && lampRed) {
+      const status = traffic.status || 'unknown';
+      lampGreen.style.opacity = (status === 'green' || status === 'blue') ? '1.0' : '0.25';
+      lampGreen.style.boxShadow = (status === 'green' || status === 'blue') ? '0 0 10px #44dd88' : 'none';
+
+      lampYellow.style.opacity = status === 'yellow' ? '1.0' : '0.25';
+      lampYellow.style.boxShadow = status === 'yellow' ? '0 0 10px #ffcc00' : 'none';
+
+      lampRed.style.opacity = status === 'red' ? '1.0' : '0.25';
+      lampRed.style.boxShadow = status === 'red' ? '0 0 10px #ff4444' : 'none';
+    }
+
+    // 3. Render 24h Heart Rate Chart
+    renderFitnessHeartRateChart(live.heart_rate_history || []);
+
+    // 4. Render Location & Movement History Table
+    const locHistory = live.location_history || [];
+    const locCountEl = document.getElementById('fitnessLocationCount');
+    if (locCountEl) locCountEl.textContent = `${locHistory.length} POSITIONEN`;
+    const locTbody = document.getElementById('fitnessLocationTableBody');
+    if (locTbody) {
+      if (locHistory.length === 0) {
+        locTbody.innerHTML = '<tr><td colspan="5" style="padding:1.5rem; text-align:center; color:#777;">Keine GPS-Standortdaten in den letzten 24h erfasst.</td></tr>';
+      } else {
+        locTbody.innerHTML = locHistory.map(row => {
+          const latLon = (row.latitude != null && row.longitude != null)
+            ? `${row.latitude.toFixed(4)}°, ${row.longitude.toFixed(4)}°`
+            : '--';
+          const acc = row.accuracy != null ? `±${Math.round(row.accuracy)}m` : '--';
+          const stBadge = row.state === 'home'
+            ? '<span style="color:#44dd88; font-weight:700;">ZUHAUSE</span>'
+            : '<span style="color:var(--c-blue); font-weight:700;">UNTERWEGS</span>';
+          return `
+            <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+              <td style="padding:0.6rem; color:#aaa;">${row.time_str || '--'}</td>
+              <td style="padding:0.6rem;">${stBadge}</td>
+              <td style="padding:0.6rem; color:var(--c-gold); font-weight:700;">${row.label || row.state}</td>
+              <td style="padding:0.6rem; color:#88ccff;">${latLon}</td>
+              <td style="padding:0.6rem; color:#888;">${acc}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    // Render history table
+    const history = data.history || [];
+    const countEl = document.getElementById('fitnessHistoryCount');
+    if (countEl) countEl.textContent = `${history.length} EINTRÄGE`;
+
+    const tbody = document.getElementById('fitnessHistoryTableBody');
+    if (tbody) {
+      if (history.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="padding:1.5rem; text-align:center; color:#777;">Keine historischen Aufzeichnungen vorhanden.</td></tr>';
+      } else {
+        tbody.innerHTML = history.map(row => {
+          const sMin = row.sleep_minutes ? `${Math.floor(row.sleep_minutes / 60)}h ${row.sleep_minutes % 60}m` : '--';
+          const hrAvg = row.avg_heart_rate ? `${Math.round(row.avg_heart_rate)} bpm` : '--';
+          const hrRange = (row.min_heart_rate && row.max_heart_rate) ? `${Math.round(row.min_heart_rate)} - ${Math.round(row.max_heart_rate)}` : '--';
+          const cal = row.calories_burned ? `${Math.round(row.calories_burned)} kcal` : '--';
+          return `
+            <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+              <td style="padding:0.6rem; color:var(--c-gold); font-weight:700;">${row.day}</td>
+              <td style="padding:0.6rem; font-weight:700;">${(row.steps || 0).toLocaleString('de-DE')}</td>
+              <td style="padding:0.6rem; color:#ff6688;">${hrAvg}</td>
+              <td style="padding:0.6rem; color:#888;">${hrRange}</td>
+              <td style="padding:0.6rem; color:var(--c-butterscotch);">${cal}</td>
+              <td style="padding:0.6rem; color:#88aaff;">${sMin}</td>
+              <td style="padding:0.6rem;"><span style="color:#44dd88; font-size:0.75rem;">ERFASST</span></td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    // LCARS GPS Standort- & Pfad-Telemetrie
+    loadFitnessLocationTrack(currentFitnessMapRange);
+  }
+
+  async function triggerFitnessSync() {
+    const btn = document.getElementById('btnFitnessManualSync');
+    if (btn) btn.textContent = '⟳ SYNCHRONISIERE...';
+    try {
+      const resp = await fetch('/api/fitness/sync', { method: 'POST' });
+      const res = await resp.json();
+      if (res.success) {
+        if (typeof playLcarsAcknowledge === 'function') playLcarsAcknowledge();
+        await loadFitnessData();
+      } else {
+        alert('Sync-Fehler: ' + (res.error || 'Unbekannt'));
+      }
+    } catch (e) {
+      alert('Netzwerkfehler beim Fitness-Sync');
+    } finally {
+      if (btn) btn.textContent = '⟳ JETZT SYNCHRONISIEREN';
+    }
   }
 
   function updatePulsecastStatusBadge() {
@@ -7421,7 +9022,7 @@
       const resp = await fetch('/api/pulsecast/sync', {
         method: 'POST',
         headers: getPulsecastHeaders(),
-        body: JSON.stringify({ xtreamSyncIntervalHours: 2 })
+        body: JSON.stringify({ xtreamSyncIntervalHours: 1 })
       });
 
       if (!resp.ok) {
@@ -7453,6 +9054,62 @@
       }
       if (spinner) spinner.style.display = 'none';
     }
+  }
+
+  function openPulsecastNewReleasesTab() {
+    switchPulsecastSubtab('catalog');
+    setPulsecastCatalogCategory('Neu');
+  }
+
+  async function playInVlc(urlOrFilename, displayTitle) {
+    if (!urlOrFilename) return;
+    playLcarsBeep(1200, 1600);
+    const cleanTitle = displayTitle || 'stream';
+    const isServerLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname) && !navigator.userAgent.includes('Macintosh') && !navigator.userAgent.includes('iPhone') && !navigator.userAgent.includes('iPad');
+
+    // 1. Serverseitig VLC starten nur wenn Browser direkt auf dem Homeserver-Desktop läuft
+    if (isServerLocal) {
+      try {
+        const resp = await fetch('/api/pulsecast/open-vlc', {
+          method: 'POST',
+          headers: getPulsecastHeaders(),
+          body: JSON.stringify({ url: urlOrFilename, title: cleanTitle })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (data && data.launched) {
+          showPulsecastToast(`VLC GESTARTET: ${cleanTitle}`);
+          return;
+        }
+      } catch (e) {
+        console.warn('Lokaler VLC Start fehlgeschlagen, nutze M3U Fallback:', e);
+      }
+    }
+
+    // 2. Client-Streaming (Mac / Remote): .m3u generieren & vlc:// URL anstoßen
+    let streamUrl = urlOrFilename;
+    const code = sessionStorage.getItem('lcars_auth_code') || (typeof currentAuthCode !== 'undefined' ? currentAuthCode : '');
+    if (!urlOrFilename.startsWith('http://') && !urlOrFilename.startsWith('https://')) {
+      const cleanFn = urlOrFilename.replace(/^[/]+/, '');
+      streamUrl = `${window.location.origin}/api/pulsecast/media/stream/${encodeURI(cleanFn)}${code ? `?code=${encodeURIComponent(code)}` : ''}`;
+    }
+
+    const safeTitle = cleanTitle.replace(/[^\w.-]+/g, '_') || 'stream';
+    const m3u = `#EXTM3U\n#EXTINF:-1 tvg-name="${cleanTitle}",${cleanTitle}\n${streamUrl}\n`;
+    const blob = new Blob([m3u], { type: 'application/x-mpegurl' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${safeTitle}.m3u`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(blobUrl);
+
+    setTimeout(() => {
+      window.location.href = `vlc://${streamUrl}`;
+    }, 350);
+
+    showPulsecastToast(`IN VLC GEÖFFNET: ${cleanTitle}`);
   }
 
   function switchPulsecastSubtab(subtab) {
@@ -7738,17 +9395,27 @@
     pulsecastCatalogSubcategory = 'all';
     pulsecastCatalogPage = 1;
 
-    ['Filme', 'Serien', 'all'].forEach(c => {
+    ['Neu', 'Filme', 'Serien', 'all'].forEach(c => {
       const btn = document.getElementById('cat-pill-' + c);
       if (btn) {
         if (c === cat) {
           btn.classList.add('active');
-          btn.style.background = (c === 'Serien') ? 'var(--c-secondary)' : 'var(--c-primary)';
-          btn.style.color = '#000';
+          if (c === 'Neu') {
+            btn.style.background = 'var(--c-gold)';
+            btn.style.color = '#000';
+          } else if (c === 'Serien') {
+            btn.style.background = 'var(--c-secondary)';
+            btn.style.color = '#000';
+          } else {
+            btn.style.background = 'var(--c-primary)';
+            btn.style.color = '#000';
+          }
+          btn.style.fontWeight = '700';
         } else {
           btn.classList.remove('active');
           btn.style.background = 'rgba(0,0,0,0.5)';
-          btn.style.color = (c === 'Serien') ? 'var(--c-secondary)' : (c === 'Filme' ? 'var(--c-primary)' : '#aaa');
+          btn.style.color = (c === 'Neu') ? 'var(--c-gold)' : ((c === 'Serien') ? 'var(--c-secondary)' : (c === 'Filme' ? 'var(--c-primary)' : '#aaa'));
+          btn.style.fontWeight = 'normal';
         }
       }
     });
@@ -7837,9 +9504,13 @@
 
       // Update Counts
       if (data.counts) {
+        const cNeu = document.getElementById('pulsecastCountNeu');
+        const cSubnavNeu = document.getElementById('pulsecastSubnavCountNeu');
         const cFilme = document.getElementById('pulsecastCountFilme');
         const cSerien = document.getElementById('pulsecastCountSerien');
         const cLocal = document.getElementById('pulsecastLocalCountBadge');
+        if (cNeu && data.counts.Neu !== undefined) cNeu.textContent = `(${data.counts.Neu})`;
+        if (cSubnavNeu && data.counts.Neu !== undefined) cSubnavNeu.textContent = String(data.counts.Neu);
         if (cFilme && data.counts.Filme !== undefined) cFilme.textContent = `(${data.counts.Filme})`;
         if (cSerien && data.counts.Serien !== undefined) cSerien.textContent = `(${data.counts.Serien})`;
         if (cLocal && data.counts.Lokal !== undefined) cLocal.textContent = String(data.counts.Lokal);
@@ -7906,9 +9577,18 @@
       const safePoster = poster ? escapeHtml(poster) : '';
       const safeSubcat = escapeHtml(subcat);
 
+      const isNew = item.mtime && (Date.now() - item.mtime < 7 * 24 * 60 * 60 * 1000);
+      let dateBadge = '';
+      if (isNew) {
+        const daysAgo = Math.floor((Date.now() - item.mtime) / (24 * 60 * 60 * 1000));
+        const dayLabel = daysAgo === 0 ? 'HEUTE' : (daysAgo === 1 ? 'GESTERN' : `VOR ${daysAgo} T.`);
+        dateBadge = `<span style="position:absolute; top:6px; left:6px; background:var(--c-gold); color:#000; font-family:var(--font-family); font-weight:700; font-size:0.7rem; padding:2px 6px; border-radius:3px; z-index:2;">✨ ${dayLabel}</span>`;
+      }
+
       html += `
         <div class="pulsecast-card">
           <div style="position:relative; width:100%; aspect-ratio:2/3; background:#111; overflow:hidden;">
+            ${dateBadge}
             ${poster ? `<img src="${safePoster}" alt="${safeTitle}" class="pulsecast-card-poster" loading="lazy" onerror="this.onerror=null; this.style.display='none'; this.nextElementSibling.style.display='flex';">` : ''}
             <div style="position:absolute; inset:0; display:${poster ? 'none' : 'flex'}; align-items:center; justify-content:center; flex-direction:column; background:rgba(0,0,0,0.6); color:#777; font-size:2.5rem;">
               ${isSeries ? '📺' : '🎬'}
@@ -7929,15 +9609,16 @@
                 <button type="button" class="left-action-btn" onclick="openPulsecastSeriesEpisodes('${escapeHtml(String(seriesId))}', '${safeTitle.replace(/'/g, "\\'")}', '${safePoster}')" style="width:100%; justify-content:center; padding:0.35rem 0.6rem; font-size:0.8rem; border-color:var(--c-secondary); color:var(--c-secondary); font-weight:700;">
                   <span>📋</span> <span>EPISODEN</span>
                 </button>
-              ` : (isLocal ? `
-                <button type="button" class="left-action-btn" onclick="openPulsecastPlayerModal('${escapeJsString(item.filename)}', '${safeTitle.replace(/'/g, "\\'")}')" style="width:100%; justify-content:center; padding:0.35rem 0.6rem; font-size:0.8rem; border-color:var(--c-butterscotch); color:var(--c-butterscotch); font-weight:700;">
-                  <span>▶</span> <span>IN PLAYER ÖFFNEN</span>
-                </button>
               ` : `
-                <button type="button" class="left-action-btn" onclick="triggerPulsecastMovieDownload('${escapeHtml(String(item.streamUrl || item.filename))}', '${safeTitle.replace(/'/g, "\\'")}')" style="width:100%; justify-content:center; padding:0.35rem 0.6rem; font-size:0.8rem; border-color:var(--c-primary); color:var(--c-primary); font-weight:700;">
-                  <span>⬇️</span> <span>DOWNLOAD</span>
-                </button>
-              `)}
+                <div style="display:flex; gap:0.4rem;">
+                  <button type="button" class="left-action-btn" onclick="playInVlc('${escapeJsString(item.streamUrl || item.filename)}', '${safeTitle.replace(/'/g, "\\'")}')" style="flex:1; justify-content:center; padding:0.35rem 0.35rem; font-size:0.78rem; border-color:var(--c-gold); color:var(--c-gold); font-weight:700;" title="Direkt in VLC öffnen">
+                    <span>▶</span> <span>VLC</span>
+                  </button>
+                  <button type="button" class="left-action-btn" onclick="${isLocal ? `openPulsecastPlayerModal('${escapeJsString(item.filename)}', '${safeTitle.replace(/'/g, "\\'")}')` : `triggerPulsecastMovieDownload('${escapeHtml(String(item.streamUrl || item.filename))}', '${safeTitle.replace(/'/g, "\\'")}')`}" style="flex:1; justify-content:center; padding:0.35rem 0.35rem; font-size:0.78rem; border-color:var(--c-primary); color:var(--c-primary); font-weight:700;" title="${isLocal ? 'Web-Player' : 'Download'}">
+                    <span>${isLocal ? '▶' : '⬇️'}</span> <span>${isLocal ? 'WEB' : 'LADEN'}</span>
+                  </button>
+                </div>
+              `}
             </div>
           </div>
         </div>
@@ -8475,9 +10156,12 @@
             </div>
           </div>
           <div style="display:flex; gap:0.4rem; align-items:center;">
+            <button type="button" class="left-action-btn" onclick="playInVlc('${escapeJsString(streamUrl)}', '${safeTitle.replace(/'/g, "\\'")}')" style="padding:0.3rem 0.6rem; font-size:0.78rem; border-color:var(--c-gold); color:var(--c-gold); font-weight:700;" title="Direkt in VLC abspielen">
+              <span>▶</span> <span>VLC</span>
+            </button>
             ${isLocalEp ? `
               <button type="button" class="left-action-btn" onclick="openPulsecastPlayerModal('${escapeJsString(ep.filename)}', '${safeTitle.replace(/'/g, "\\'")}')" style="padding:0.3rem 0.6rem; font-size:0.78rem; border-color:var(--c-butterscotch); color:var(--c-butterscotch); font-weight:700;" title="Im lokalen Media Player öffnen">
-                ▶ PLAYER
+                ▶ WEB
               </button>
             ` : ''}
             <button type="button" class="left-action-btn" onclick="downloadSingleEpisode('${safeUrl}', '${safeTitle.replace(/'/g, "\\'")}', '${seasonEpisode}')" style="padding:0.3rem 0.8rem; font-size:0.78rem; border-color:var(--c-primary); color:var(--c-primary); font-weight:700;">
@@ -8512,6 +10196,89 @@
     } catch (e) {
       alert(`Fehler beim Starten: ${e}`);
     }
+  }
+
+  async function playCurrentSeasonInVlc() {
+    const sel = document.getElementById('pulsecastSeasonFilterSelect');
+    const season = sel ? sel.value : 'all';
+    let episodes = pulsecastCurrentSeriesEpisodes;
+    if (season !== 'all') {
+      const seasonNum = parseInt(String(season).replace(/^S/i, ''), 10);
+      episodes = pulsecastCurrentSeriesEpisodes.filter(ep => {
+        const se = ep.metadata?.seasonEpisode || '';
+        const m = se.match(/^S(\d+)/i);
+        return m ? parseInt(m[1], 10) === seasonNum : false;
+      });
+    }
+
+    if (!episodes || episodes.length === 0) {
+      alert('Keine Episoden zum Abspielen vorhanden.');
+      return;
+    }
+
+    playLcarsBeep(1200, 1600);
+    const seriesTitle = pulsecastActiveSeries ? pulsecastActiveSeries.title : 'Serie';
+    const seasonLabel = season === 'all' ? 'Alle Staffeln' : `Staffel ${season}`;
+    const playlistTitle = `${seriesTitle} - ${seasonLabel}`;
+
+    let m3u = '#EXTM3U\n';
+    const code = sessionStorage.getItem('lcars_auth_code') || (typeof currentAuthCode !== 'undefined' ? currentAuthCode : '');
+    episodes.forEach((ep, idx) => {
+      const t = ep.metadata?.title || ep.filename || `Episode ${idx + 1}`;
+      const se = ep.metadata?.seasonEpisode || '';
+      const fullTitle = se ? `${se} - ${t}` : t;
+      let streamUrl = ep.filename || '';
+      if (!streamUrl.startsWith('http://') && !streamUrl.startsWith('https://')) {
+        const cleanFn = streamUrl.replace(/^[/]+/, '');
+        streamUrl = `${window.location.origin}/api/pulsecast/media/stream/${encodeURI(cleanFn)}${code ? `?code=${encodeURIComponent(code)}` : ''}`;
+      }
+      m3u += `#EXTINF:-1 tvg-name="${fullTitle}",${fullTitle}\n${streamUrl}\n`;
+    });
+
+    const isServerLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname) && !navigator.userAgent.includes('Macintosh') && !navigator.userAgent.includes('iPhone') && !navigator.userAgent.includes('iPad');
+
+    if (isServerLocal) {
+      try {
+        const firstEp = episodes[0];
+        const resp = await fetch('/api/pulsecast/open-vlc', {
+          method: 'POST',
+          headers: getPulsecastHeaders(),
+          body: JSON.stringify({ url: firstEp.filename || '', title: playlistTitle })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (data && data.launched) {
+          showPulsecastToast(`VLC GESTARTET: ${playlistTitle}`);
+          if (episodes.length > 1) {
+            const safeTitle = playlistTitle.replace(/[^\w.-]+/g, '_') || 'playlist';
+            const blob = new Blob([m3u], { type: 'application/x-mpegurl' });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = `${safeTitle}.m3u`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(blobUrl);
+          }
+          return;
+        }
+      } catch (e) {
+        console.warn('Lokaler VLC Start fehlgeschlagen:', e);
+      }
+    }
+
+    const safeTitle = playlistTitle.replace(/[^\w.-]+/g, '_') || 'playlist';
+    const blob = new Blob([m3u], { type: 'application/x-mpegurl' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${safeTitle}.m3u`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(blobUrl);
+
+    showPulsecastToast(`STAFFEL-PLAYLIST HERUNTERGELADEN: ${playlistTitle}`);
   }
 
   async function downloadAllVisibleEpisodes() {
@@ -9080,1395 +10847,150 @@
   }
 
   // ==========================================================================
-  // CACTUS NEEDLE 3 // SUBRAUM COMM ON-DEVICE ENGINE & SPRACHSTEUERUNG
-  // ==========================================================================
-  let geminiLiveWs = null;
-  let geminiLiveMode = 'ptt'; // 'ptt' | 'live'
-  let geminiLiveMuted = false;
-  let geminiLiveChannelOpen = false;
-  let isPttActive = false;
-  let pttAudioSent = false;
-  let isSpeaking = false;
-  let lastSpeechTime = 0;
-  let isModelSpeaking = false;
-  let geminiAudioStream = null;
-  let geminiAudioSourceNode = null;
-  let geminiScriptNode = null;
-  let geminiMuteNode = null;
-  let geminiInputAnalyser = null;
-  let geminiOutputAnalyser = null;
-  let geminiActiveAudioSources = [];
-  let geminiNextPlaybackTime = 0;
-  let geminiVizAnimId = null;
-  let currentModelTurnEl = null;
-  let currentUserTranscriptEl = null;
-  let pttStopTimer = null;
-
-  // Live Subraum Audio Stream (Host USB-Mikrofon)
-  let subspaceLiveAudioEl = null;
-  let subspaceAudioCtx = null;
-  let subspaceAudioSourceNode = null;
-  let subspaceAudioAnalyser = null;
-  let subspaceAudioAnimFrame = null;
-  let isSubspaceAudioStreaming = false;
-  let isSubspaceAudioMuted = false;
-  let subspaceAudioVolume = 0.8;
-
-  // Cactus Execution Mode (Test vs Live)
-  let cactusExecutionMode = 'test';
-
-  function setCactusExecutionMode(mode) {
-    if (mode !== 'test' && mode !== 'live') mode = 'test';
-    cactusExecutionMode = mode;
-
-    if (mode === 'live') {
-      playLcarsBeep(1600, 2000);
-    } else {
-      playLcarsBeep(1200, 800);
-    }
-
-    const btnTest = document.getElementById('btnCactusModeTest');
-    const btnLive = document.getElementById('btnCactusModeLive');
-    const modeBadge = document.getElementById('geminiLiveModeBadge');
-
-    if (mode === 'live') {
-      if (btnLive) {
-        btnLive.classList.add('active');
-        btnLive.style.background = '#ff3344';
-        btnLive.style.color = '#fff';
-        btnLive.style.borderColor = '#ff3344';
-        btnLive.style.boxShadow = '0 0 12px rgba(255, 51, 68, 0.6)';
-      }
-      if (btnTest) {
-        btnTest.classList.remove('active');
-        btnTest.style.background = 'rgba(0,0,0,0.5)';
-        btnTest.style.color = 'var(--c-gold)';
-        btnTest.style.borderColor = 'var(--c-gold)';
-        btnTest.style.boxShadow = 'none';
-      }
-      if (modeBadge) {
-        modeBadge.textContent = 'MODUS: 🔴 LIVE (ECHTE SCHALTUNG)';
-        modeBadge.style.backgroundColor = 'rgba(255, 51, 68, 0.25)';
-        modeBadge.style.color = '#ff5566';
-        modeBadge.style.borderColor = '#ff3344';
-      }
-    } else {
-      if (btnTest) {
-        btnTest.classList.add('active');
-        btnTest.style.background = 'var(--c-gold)';
-        btnTest.style.color = '#000';
-        btnTest.style.borderColor = 'var(--c-gold)';
-        btnTest.style.boxShadow = '0 0 10px rgba(255, 184, 51, 0.4)';
-      }
-      if (btnLive) {
-        btnLive.classList.remove('active');
-        btnLive.style.background = 'rgba(0,0,0,0.5)';
-        btnLive.style.color = '#44dd88';
-        btnLive.style.borderColor = '#44dd88';
-        btnLive.style.boxShadow = 'none';
-      }
-      if (modeBadge) {
-        modeBadge.textContent = 'MODUS: 🧪 TEST (SIMULATION)';
-        modeBadge.style.backgroundColor = 'rgba(255, 184, 51, 0.2)';
-        modeBadge.style.color = 'var(--c-gold)';
-        modeBadge.style.borderColor = 'var(--c-gold)';
-      }
-    }
-
-    appendGeminiLog('system', `Ausführungsmodus gewechselt: ${mode === "live" ? "🔴 LIVE (ECHTE SCHALTUNG)" : "🧪 TEST (SIMULATION)"}`);
-  }
-
-  // Cactus STT & TTS State
-  let cactusIsListening = false;
-  let cactusInMeterInterval = null;
-  let cactusTtsMeterInterval = null;
-  let cactusMediaRecorder = null;
-  let cactusAudioChunks = [];
-  let cactusIsRecording = false;
-  let cactusLastVoiceTime = 0;
-  let cactusIsLiveListening = false;
-
-  async function checkGeminiLiveStatus() {
-    try {
-      const resp = await fetch('/api/gemini-live/status');
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const modelBadge = document.getElementById('geminiLiveModelBadge');
-      if (modelBadge && data.model) {
-        modelBadge.textContent = 'MODEL: ' + data.model.toUpperCase();
-      }
-      const sttBadge = document.getElementById('geminiLiveSttBadge');
-      if (sttBadge && data.stt) {
-        sttBadge.textContent = 'STT: ' + data.stt.toUpperCase();
-      }
-      const statusBadge = document.getElementById('geminiLiveStatusBadge');
-      if (statusBadge) {
-        statusBadge.textContent = 'STATUS: ON-DEVICE BEREIT';
-        statusBadge.style.backgroundColor = 'var(--c-green, #44dd88)';
-        statusBadge.style.color = '#000';
-      }
-    } catch (e) {
-      // Ignorieren falls Endpunkt noch nicht erreichbar
-    }
-  }
-
-  function initGeminiLiveSection() {
-    const isLocked = isCategoryLocked('gemini_live');
-    const gateView = document.getElementById('geminiLiveGateView');
-    const activeContent = document.getElementById('geminiLiveActiveContent');
-
-    if (isLocked) {
-      if (gateView) gateView.style.display = 'block';
-      if (activeContent) activeContent.style.display = 'none';
-      if (geminiLiveChannelOpen) toggleGeminiLiveChannel();
-      if (typeof stopSubspaceLiveAudio === 'function') stopSubspaceLiveAudio();
-      return;
-    }
-
-    if (gateView) gateView.style.display = 'none';
-    if (activeContent) activeContent.style.display = 'block';
-
-    checkGeminiLiveStatus();
-    initGeminiMeterDOM();
-    updateGeminiLiveModeUI();
-    setCactusExecutionMode(cactusExecutionMode);
-    setupGeminiPttListeners();
-  }
-
-  function initGeminiMeterDOM() {
-    const inMeter = document.getElementById('geminiInMeter');
-    const outMeter = document.getElementById('geminiOutMeter');
-    const streamMeter = document.getElementById('subspaceStreamMeter');
-    if (inMeter && !inMeter.children.length) {
-      for (let i = 0; i < 12; i++) {
-        const seg = document.createElement('div');
-        seg.className = 'lcars-meter-seg';
-        seg.dataset.index = i;
-        inMeter.appendChild(seg);
-      }
-    }
-    if (outMeter && !outMeter.children.length) {
-      for (let i = 0; i < 12; i++) {
-        const seg = document.createElement('div');
-        seg.className = 'lcars-meter-seg';
-        seg.dataset.index = i;
-        outMeter.appendChild(seg);
-      }
-    }
-    if (streamMeter && !streamMeter.children.length) {
-      for (let i = 0; i < 12; i++) {
-        const seg = document.createElement('div');
-        seg.className = 'lcars-meter-seg';
-        seg.dataset.index = i;
-        streamMeter.appendChild(seg);
-      }
-    }
-  }
-
-  function setSubspaceStreamVolume(val) {
-    subspaceAudioVolume = parseFloat(val);
-    const txt = document.getElementById('subspaceStreamVolText');
-    if (txt) txt.textContent = Math.round(subspaceAudioVolume * 100) + '%';
-    const audioEl = subspaceLiveAudioEl || document.getElementById('subspaceLiveAudio');
-    if (audioEl) {
-      if (isSubspaceAudioMuted && subspaceAudioVolume > 0) {
-        isSubspaceAudioMuted = false;
-        const muteBtn = document.getElementById('btnSubspaceStreamMute');
-        if (muteBtn) {
-          muteBtn.textContent = '🔊 TON AN';
-          muteBtn.style.color = 'var(--c-secondary)';
-          muteBtn.style.borderColor = 'var(--c-secondary)';
-        }
-      }
-      audioEl.volume = isSubspaceAudioMuted ? 0 : subspaceAudioVolume;
-    }
-  }
-
-  function toggleSubspaceStreamMute() {
-    isSubspaceAudioMuted = !isSubspaceAudioMuted;
-    const muteBtn = document.getElementById('btnSubspaceStreamMute');
-    if (muteBtn) {
-      if (isSubspaceAudioMuted) {
-        muteBtn.textContent = '🔇 STUMM';
-        muteBtn.style.color = '#ff5566';
-        muteBtn.style.borderColor = '#ff5566';
-      } else {
-        muteBtn.textContent = '🔊 TON AN';
-        muteBtn.style.color = 'var(--c-secondary)';
-        muteBtn.style.borderColor = 'var(--c-secondary)';
-      }
-    }
-    const audioEl = subspaceLiveAudioEl || document.getElementById('subspaceLiveAudio');
-    if (audioEl) {
-      audioEl.volume = isSubspaceAudioMuted ? 0 : subspaceAudioVolume;
-    }
-  }
-
-  function renderSubspaceStreamMeter(level) {
-    const txt = document.getElementById('subspaceStreamMeterText');
-    if (txt) txt.textContent = level + '%';
-    const meter = document.getElementById('subspaceStreamMeter');
-    if (meter) {
-      const segs = meter.children;
-      const activeCount = Math.round((level / 100) * segs.length);
-      for (let i = 0; i < segs.length; i++) {
-        segs[i].className = 'lcars-meter-seg';
-        if (i < activeCount) {
-          if (i < 8) segs[i].classList.add('active-low');
-          else if (i < 10) segs[i].classList.add('active-mid');
-          else segs[i].classList.add('active-high');
-        }
-      }
-    }
-  }
-
-  function startSubspaceAnalyserLoop() {
-    if (subspaceAudioAnimFrame) cancelAnimationFrame(subspaceAudioAnimFrame);
-    const dataArray = subspaceAudioAnalyser ? new Uint8Array(subspaceAudioAnalyser.frequencyBinCount) : null;
-
-    function tick() {
-      if (!isSubspaceAudioStreaming) {
-        renderSubspaceStreamMeter(0);
-        return;
-      }
-      if (subspaceAudioAnalyser && dataArray) {
-        subspaceAudioAnalyser.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          sum += dataArray[i];
-        }
-        const avg = sum / dataArray.length;
-        const level = Math.min(100, Math.round((avg / 128) * 100));
-        renderSubspaceStreamMeter(level);
-      }
-      subspaceAudioAnimFrame = requestAnimationFrame(tick);
-    }
-    tick();
-  }
-
-  function stopSubspaceLiveAudio() {
-    if (!isSubspaceAudioStreaming && (!subspaceLiveAudioEl || subspaceLiveAudioEl.paused)) return;
-    const playBtn = document.getElementById('btnSubspaceStreamPlay');
-    const badge = document.getElementById('subspaceAudioStreamStatus');
-    const audioEl = subspaceLiveAudioEl || document.getElementById('subspaceLiveAudio');
-
-    isSubspaceAudioStreaming = false;
-    if (subspaceAudioAnimFrame) {
-      cancelAnimationFrame(subspaceAudioAnimFrame);
-      subspaceAudioAnimFrame = null;
-    }
-
-    if (audioEl) {
-      try {
-        audioEl.pause();
-        audioEl.removeAttribute('src');
-        audioEl.load();
-      } catch (e) {}
-    }
-
-    if (playBtn) {
-      playBtn.textContent = '▶ STREAM STARTEN';
-      playBtn.style.color = '#44dd88';
-      playBtn.style.borderColor = '#44dd88';
-    }
-    if (badge) {
-      badge.textContent = 'STREAM: GETRENNT';
-      badge.style.background = 'rgba(255,255,255,0.08)';
-      badge.style.color = '#888';
-      badge.style.border = 'none';
-    }
-    renderSubspaceStreamMeter(0);
-  }
-
-  function toggleSubspaceLiveAudio() {
-    if (isSubspaceAudioStreaming) {
-      stopSubspaceLiveAudio();
-      return;
-    }
-
-    playLcarsBeep(1200, 1600);
-    const playBtn = document.getElementById('btnSubspaceStreamPlay');
-    const badge = document.getElementById('subspaceAudioStreamStatus');
-
-    if (playBtn) {
-      playBtn.textContent = '⏳ VERBINDE...';
-      playBtn.style.color = 'var(--c-gold)';
-      playBtn.style.borderColor = 'var(--c-gold)';
-    }
-    if (badge) {
-      badge.textContent = 'STREAM: VERBINDE...';
-      badge.style.background = 'rgba(255,184,51,0.15)';
-      badge.style.color = 'var(--c-gold)';
-      badge.style.border = '1px solid var(--c-gold)';
-    }
-
-    if (!subspaceLiveAudioEl) {
-      subspaceLiveAudioEl = document.getElementById('subspaceLiveAudio');
-      if (!subspaceLiveAudioEl) {
-        subspaceLiveAudioEl = document.createElement('audio');
-        subspaceLiveAudioEl.id = 'subspaceLiveAudio';
-        subspaceLiveAudioEl.preload = 'none';
-        subspaceLiveAudioEl.style.display = 'none';
-        document.body.appendChild(subspaceLiveAudioEl);
-      }
-
-      subspaceLiveAudioEl.crossOrigin = 'anonymous';
-
-      subspaceLiveAudioEl.addEventListener('playing', () => {
-        isSubspaceAudioStreaming = true;
-        if (playBtn) {
-          playBtn.textContent = '⏹ STREAM STOPPEN';
-          playBtn.style.color = '#ff5566';
-          playBtn.style.borderColor = '#ff5566';
-        }
-        if (badge) {
-          badge.textContent = 'STREAM: LIVE VERBUNDEN';
-          badge.style.background = 'var(--c-green, #44dd88)';
-          badge.style.color = '#000';
-          badge.style.border = 'none';
-        }
-        startSubspaceAnalyserLoop();
-      });
-
-      subspaceLiveAudioEl.addEventListener('error', (e) => {
-        if (!isSubspaceAudioStreaming || !subspaceLiveAudioEl.getAttribute('src')) return;
-        console.warn('[Subraum] Audio Stream Fehler:', e);
-        isSubspaceAudioStreaming = false;
-        if (subspaceAudioAnimFrame) cancelAnimationFrame(subspaceAudioAnimFrame);
-        if (playBtn) {
-          playBtn.textContent = '▶ STREAM STARTEN';
-          playBtn.style.color = '#44dd88';
-          playBtn.style.borderColor = '#44dd88';
-        }
-        if (badge) {
-          badge.textContent = 'STREAM: FEHLER';
-          badge.style.background = 'rgba(255,85,102,0.2)';
-          badge.style.color = '#ff5566';
-          badge.style.border = '1px solid #ff5566';
-        }
-        renderSubspaceStreamMeter(0);
-      });
-
-      subspaceLiveAudioEl.addEventListener('ended', () => {
-        stopSubspaceLiveAudio();
-      });
-    }
-
-    // Set volume
-    subspaceLiveAudioEl.volume = isSubspaceAudioMuted ? 0 : subspaceAudioVolume;
-
-    // Connect Web Audio API AnalyserNode if supported
-    try {
-      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtxClass && !subspaceAudioCtx) {
-        subspaceAudioCtx = new AudioCtxClass();
-      }
-      if (subspaceAudioCtx && subspaceAudioCtx.state === 'suspended') {
-        subspaceAudioCtx.resume();
-      }
-      if (subspaceAudioCtx && !subspaceAudioSourceNode && subspaceLiveAudioEl) {
-        subspaceAudioSourceNode = subspaceAudioCtx.createMediaElementSource(subspaceLiveAudioEl);
-        subspaceAudioAnalyser = subspaceAudioCtx.createAnalyser();
-        subspaceAudioAnalyser.fftSize = 64;
-        subspaceAudioSourceNode.connect(subspaceAudioAnalyser);
-        subspaceAudioAnalyser.connect(subspaceAudioCtx.destination);
-      }
-    } catch (err) {
-      console.warn('[Subraum] Web Audio API Analyser nicht verfügbar oder bereits verbunden:', err);
-    }
-
-    const streamUrl = `/api/voice/stream?format=mp3&t=${Date.now()}`;
-    subspaceLiveAudioEl.src = streamUrl;
-    subspaceLiveAudioEl.play().catch(err => {
-      console.warn('[Subraum] Audio Playback Startfehler:', err);
-      if (badge) {
-        badge.textContent = 'STREAM: FEHLER / BLOCKIERT';
-        badge.style.background = 'rgba(255,85,102,0.2)';
-        badge.style.color = '#ff5566';
-        badge.style.border = '1px solid #ff5566';
-      }
-      if (playBtn) {
-        playBtn.textContent = '▶ STREAM STARTEN';
-        playBtn.style.color = '#44dd88';
-        playBtn.style.borderColor = '#44dd88';
-      }
-      isSubspaceAudioStreaming = false;
-    });
-  }
-
-  function setGeminiLiveMode(mode) {
-    if (geminiLiveMode === mode) return;
-    playLcarsBeep(1200, 1600);
-    geminiLiveMode = mode;
-    isSpeaking = false;
-    isPttActive = false;
-    const turnInd = document.getElementById('geminiLiveTurnIndicator');
-    if (turnInd && !isModelSpeaking) turnInd.textContent = 'BEREIT // ZUHÖREN';
-    updateGeminiLiveModeUI();
-
-    if (geminiLiveMode === 'live' && geminiLiveChannelOpen && !isModelSpeaking) {
-      startLiveRecognition();
-    } else if (geminiLiveMode === 'ptt') {
-      stopLiveRecognition();
-    }
-  }
-
-  function updateGeminiLiveModeUI() {
-    const btnPtt = document.getElementById('btnGeminiModePtt');
-    const btnLive = document.getElementById('btnGeminiModeLive');
-    const audioBadge = document.getElementById('geminiLiveAudioBadge');
-    const pttArea = document.getElementById('geminiPttActionArea');
-    const liveArea = document.getElementById('geminiLiveStatusArea');
-
-    if (geminiLiveMode === 'ptt') {
-      if (btnPtt) {
-        btnPtt.style.background = 'var(--c-secondary)';
-        btnPtt.style.color = '#000';
-        btnPtt.style.border = 'none';
-      }
-      if (btnLive) {
-        btnLive.style.background = 'rgba(0,0,0,0.5)';
-        btnLive.style.color = 'var(--c-gold)';
-        btnLive.style.border = '1px solid var(--c-gold)';
-      }
-      if (audioBadge) audioBadge.textContent = 'AUDIO: PTT';
-      if (pttArea) pttArea.style.display = 'block';
-      if (liveArea) liveArea.style.display = 'none';
-    } else {
-      if (btnPtt) {
-        btnPtt.style.background = 'rgba(0,0,0,0.5)';
-        btnPtt.style.color = 'var(--c-secondary)';
-        btnPtt.style.border = '1px solid var(--c-secondary)';
-      }
-      if (btnLive) {
-        btnLive.style.background = 'var(--c-gold)';
-        btnLive.style.color = '#000';
-        btnLive.style.border = 'none';
-      }
-      if (audioBadge) audioBadge.textContent = 'AUDIO: DAUERHAFT LIVE';
-      if (pttArea) pttArea.style.display = 'none';
-      if (liveArea) liveArea.style.display = 'block';
-    }
-  }
-
-  function toggleGeminiLiveMute() {
-    geminiLiveMuted = !geminiLiveMuted;
-    playLcarsBeep(880, 1320);
-    const muteBtn = document.getElementById('btnGeminiMute');
-    if (muteBtn) {
-      if (geminiLiveMuted) {
-        muteBtn.textContent = '🔇 MIKROFON: STUMM';
-        muteBtn.style.borderColor = 'var(--c-red)';
-        muteBtn.style.color = 'var(--c-red)';
-        stopLiveRecognition();
-      } else {
-        muteBtn.textContent = '🎤 MIKROFON: AN';
-        muteBtn.style.borderColor = 'var(--c-gold)';
-        muteBtn.style.color = 'var(--c-gold)';
-        if (geminiLiveMode === 'live' && geminiLiveChannelOpen) {
-          startLiveRecognition();
-        }
-      }
-    }
-  }
-
-  function toggleGeminiLiveChannel() {
-    geminiLiveChannelOpen = !geminiLiveChannelOpen;
-    playLcarsBeep(1200, 1600);
-    updateGeminiToggleBtn(geminiLiveChannelOpen);
-
-    if (geminiLiveChannelOpen) {
-      updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', 'var(--c-green, #44dd88)', '#000');
-      appendGeminiLog('system', 'Subraum-Sprachkanal geöffnet. Cactus Needle 3 Sprachengine aktiv.');
-      startGeminiAudioCapture();
-      if (geminiLiveMode === 'live') {
-        startLiveRecognition();
-      }
-    } else {
-      updateGeminiConnBadge('GETRENNT', 'var(--c-red)', '#fff');
-      appendGeminiLog('system', 'Subraum-Sprachkanal geschlossen.');
-      stopLiveRecognition();
-      stopGeminiAudioCapture();
-      stopAllGeminiAudio();
-    }
-  }
-
-  function updateGeminiConnBadge(text, bg, fg = '#000') {
-    const badge = document.getElementById('geminiLiveStatusBadge');
-    if (badge) {
-      badge.textContent = text;
-      badge.style.backgroundColor = bg;
-      badge.style.color = fg;
-    }
-  }
-
-  function updateGeminiToggleBtn(isOpen) {
-    const btn = document.getElementById('btnGeminiToggleChannel');
-    if (!btn) return;
-    if (isOpen) {
-      btn.textContent = '⏹ KANAL TRENNEN';
-      btn.style.borderColor = 'var(--c-red)';
-      btn.style.color = 'var(--c-red)';
-    } else {
-      btn.textContent = '▶ SUBRAUM-KANAL ÖFFNEN';
-      btn.style.borderColor = '#44dd88';
-      btn.style.color = '#44dd88';
-    }
-  }
-
-  // ==========================================================================
-  // DASHBOARD UI CONTEXT & NAVIGATION ENGINE FÜR CACTUS
-  // ==========================================================================
-  function getDashboardUiContext() {
-    const activeSection = currentCategory || 'system';
-    const activeSectionTitle = CATEGORY_NAMES[activeSection] || activeSection;
-
-    const visibleNav = [];
-    document.querySelectorAll('.lcars-pill-btn').forEach(btn => {
-      const isVisible = window.getComputedStyle(btn).display !== 'none';
-      const id = btn.id ? btn.id.replace('btn-cat-', '') : '';
-      const text = (btn.innerText || btn.textContent || '').trim().replace(/\\s+/g, ' ');
-      if (isVisible && id) {
-        visibleNav.push({
-          id: id,
-          label: text,
-          active: id === activeSection
-        });
-      }
-    });
-
-    let pagination = {
-      has_pagination: false,
-      scope: null,
-      current_page: 1,
-      total_pages: 1,
-      has_next: false,
-      has_prev: false
-    };
-
-    if (activeSection === 'pulsecast') {
-      if (typeof pulsecastActiveSubtab !== 'undefined' && pulsecastActiveSubtab === 'local') {
-        const cur = typeof pulsecastLocalPage === 'number' ? pulsecastLocalPage : 1;
-        const tot = typeof pulsecastLocalTotalPages === 'number' ? pulsecastLocalTotalPages : 1;
-        pagination = {
-          has_pagination: true,
-          scope: 'pulsecast_local',
-          current_page: cur,
-          total_pages: tot,
-          has_next: cur < tot,
-          has_prev: cur > 1
-        };
-      } else {
-        const cur = typeof pulsecastCatalogPage === 'number' ? pulsecastCatalogPage : 1;
-        const tot = typeof pulsecastCatalogTotalPages === 'number' ? pulsecastCatalogTotalPages : 1;
-        pagination = {
-          has_pagination: true,
-          scope: 'pulsecast_catalog',
-          current_page: cur,
-          total_pages: tot,
-          has_next: cur < tot,
-          has_prev: cur > 1
-        };
-      }
-    }
-
-    const canGoBack = typeof categoryHistoryIndex !== 'undefined' && categoryHistoryIndex > 0;
-    const canGoForward = typeof categoryHistoryIndex !== 'undefined' && typeof categoryHistory !== 'undefined' && categoryHistoryIndex < categoryHistory.length - 1;
-
-    return {
-      active_section: activeSection,
-      active_section_title: activeSectionTitle,
-      visible_navigation: visibleNav,
-      pagination: pagination,
-      can_go_back: canGoBack,
-      can_go_forward: canGoForward
-    };
-  }
-
-  function normalizeCategoryTarget(target) {
-    if (!target) return null;
-    target = target.toLowerCase().trim();
-    if (CATEGORY_NAMES[target]) return target;
-    const map = {
-      'system': 'system', 'hardware': 'system', 'terminal': 'system', 'sensor': 'system', 'sensoren': 'system', 'cpu': 'system', 'ram': 'system', 'agy-pi': 'system', 'agypi': 'system',
-      'services': 'services', 'service': 'services', 'prozesse': 'services', 'scanner': 'services', 'prozess-scanner': 'services', 'server': 'services', 'dienste': 'services',
-      'ai': 'ai', 'ki': 'ai', 'ki-bereich': 'ai', 'ki bereich': 'ai', 'künstliche intelligenz': 'ai', 'kuenstliche intelligenz': 'ai', 'ki themen': 'ai', 'ai themen': 'ai',
-      '9router': '9router', '9 router': '9router', 'router': '9router', '9router comm': '9router', 'router comm': '9router',
-      'hermes': 'hermes', 'hermes agenten': 'hermes', 'system-agenten': 'hermes', 'system agenten': 'hermes',
-      'ide': 'ide', 'antigravity': 'ide', 'antigravity ide': 'ide', 'entwicklungsumgebung': 'ide',
-      'agents': '9router', 'agenten': '9router', 'chat': '9router', 'ki-agenten': 'ai', 'ki agenten': 'ai',
-      'ai-info': 'ai-info', 'ai_info': 'ai-info', 'ki-info': 'ai-info', 'ki_info': 'ai-info', 'telemetrie': 'ai-info', 'neural': 'ai-info',
-      'config': 'config', 'konfiguration': 'config', 'einstellungen': 'config', 'settings': 'config', 'farbmodi': 'config', 'farbmodus': 'config', 'theme': 'config',
-      'fantasy': 'fantasy', 'espn': 'fantasy', 'football': 'fantasy', 'incomplete pass': 'fantasy',
-      'personal': 'personal', 'persönlich': 'personal', 'persoenlich': 'personal', 'persönlicher bereich': 'personal', 'persoenlicher bereich': 'personal', 'privat': 'personal',
-      'solar': 'solar', 'balkonsolar': 'solar', 'energie': 'solar', 'photovoltaik': 'solar', 'pv': 'solar', 'akku': 'solar', 'strom': 'solar', 'hausverbrauch': 'solar',
-      'homeassistant': 'homeassistant', 'ha': 'homeassistant', 'haussteuerung': 'homeassistant', 'smart home': 'homeassistant', 'smarthome': 'homeassistant',
-      'cycle': 'cycle', 'zyklus': 'cycle', 'bio': 'cycle', 'bio-telemetrie': 'cycle', 'partnerin': 'cycle',
-      'pulsecast': 'pulsecast', 'mediathek': 'pulsecast', 'downloads': 'pulsecast', 'katalog': 'pulsecast', 'media': 'pulsecast', 'filme': 'pulsecast', 'serien': 'pulsecast',
-      'gemini_live': 'gemini_live', 'gemini-live': 'gemini_live', 'subraum': 'gemini_live', 'subraum comm': 'gemini_live', 'cactus': 'gemini_live', 'sprachsteuerung': 'gemini_live',
-      'devteam': 'devteam', 'dev-team': 'devteam', 'kanban': 'devteam', 'tasks': 'devteam', 'workflow engine': 'devteam'
-    };
-    return map[target] || null;
-  }
-
-  function refreshCurrentView() {
-    playLcarsBeep(880, 1760);
-    if (typeof fetchLiveStats === 'function') fetchLiveStats(false);
-    if (currentCategory === 'system') {
-      if (typeof initHistoryChart === 'function') initHistoryChart();
-    } else if (currentCategory === 'ai') {
-      if (typeof initAiOverview === 'function') initAiOverview();
-    } else if (currentCategory === 'personal') {
-      if (typeof initPersonalOverview === 'function') initPersonalOverview();
-    } else if (currentCategory === 'fantasy') {
-      if (typeof loadFantasyData === 'function') loadFantasyData(false);
-    } else if (currentCategory === 'homeassistant') {
-      if (typeof loadHomeAssistantData === 'function') loadHomeAssistantData(false);
-    } else if (currentCategory === 'solar') {
-      if (typeof loadSolarData === 'function') loadSolarData(false);
-    } else if (currentCategory === 'pulsecast') {
-      if (typeof pulsecastActiveSubtab !== 'undefined') {
-        if (pulsecastActiveSubtab === 'catalog' && typeof loadPulsecastCatalog === 'function') {
-          loadPulsecastCatalog(pulsecastCatalogPage || 1);
-        } else if (pulsecastActiveSubtab === 'local' && typeof loadPulsecastLocal === 'function') {
-          loadPulsecastLocal(pulsecastLocalPage || 1);
-        } else if (typeof fetchPulsecastDownloads === 'function') {
-          fetchPulsecastDownloads();
-        }
-      }
-    } else if (currentCategory === 'devteam') {
-      if (typeof fetchDevteamData === 'function') fetchDevteamData(true);
-    }
-  }
-
-  function executeDashboardUiAction(res) {
-    if (!res) return;
-    const toolCall = res.tool_call || {};
-    const toolName = toolCall.name || (res.ui_action ? res.ui_action.type : null);
-    const args = toolCall.arguments || {};
-    const uiAct = res.ui_action || {};
-
-    // 1. Sektions-Navigation (navigate_section)
-    if (toolName === 'navigate_section' || uiAct.type === 'navigate') {
-      const target = (args.target || uiAct.target || uiAct.section || '').trim().toLowerCase();
-      const normalizedTarget = normalizeCategoryTarget(target);
-      if (normalizedTarget && CATEGORY_NAMES[normalizedTarget]) {
-        playLcarsBeep(980, 1400);
-        switchCategory(normalizedTarget);
-        appendGeminiLog('computer', `[UI-AKTION] Zu Sektion '${CATEGORY_NAMES[normalizedTarget]}' gewechselt.`);
-      } else {
-        console.warn('Unbekannte Zielkategorie für Navigation:', target);
-        playLcarsBeep(440, 220);
-        appendGeminiLog('error', `[UI-AKTION] Unbekannte Zielkategorie '${target}'.`);
-      }
-      return;
-    }
-
-    // 2. Paginierung in Tabellen/Listen (paginate)
-    if (toolName === 'paginate' || uiAct.type === 'paginate') {
-      const dir = (args.direction || uiAct.direction || '').toLowerCase();
-      const delta = typeof uiAct.delta === 'number' ? uiAct.delta : (dir === 'next' || dir === 'weiter' || dir === 'vor' ? 1 : -1);
-
-      if (currentCategory === 'pulsecast') {
-        if (typeof pulsecastActiveSubtab !== 'undefined' && pulsecastActiveSubtab === 'local') {
-          if (typeof pulsecastLocalChangePage === 'function') {
-            pulsecastLocalChangePage(delta);
-            appendGeminiLog('computer', `[UI-AKTION] PulseCast Lokale Medien Seite ${delta > 0 ? 'vor' : 'zurück'} geblättert.`);
-          }
-        } else {
-          if (typeof pulsecastChangePage === 'function') {
-            pulsecastChangePage(delta);
-            appendGeminiLog('computer', `[UI-AKTION] PulseCast Katalog Seite ${delta > 0 ? 'vor' : 'zurück'} geblättert.`);
-          }
-        }
-      } else {
-        appendGeminiLog('computer', `[UI-AKTION] Paginierung in Sektion '${currentCategory}' nicht verfügbar.`);
-      }
-      return;
-    }
-
-    // 3. UI-Aktionen: Verlauf vor/zurück, Refresh, Vollbild (ui_action)
-    if (toolName === 'ui_action' || uiAct.type === 'ui_action') {
-      const act = (args.action || uiAct.action || '').toLowerCase();
-      if (act === 'back' || act === 'zurueck' || act === 'zurück') {
-        const moved = navigateCategoryHistory(-1);
-        if (moved) {
-          appendGeminiLog('computer', `[UI-AKTION] Zurück zu Sektion '${CATEGORY_NAMES[currentCategory] || currentCategory}' navigiert.`);
-        } else {
-          playLcarsBeep(440, 220);
-          appendGeminiLog('computer', '[UI-AKTION] Kein vorheriger Verlauf vorhanden.');
-        }
-      } else if (act === 'forward' || act === 'vor') {
-        const moved = navigateCategoryHistory(1);
-        if (moved) {
-          appendGeminiLog('computer', `[UI-AKTION] Vorwärts zu Sektion '${CATEGORY_NAMES[currentCategory] || currentCategory}' navigiert.`);
-        } else {
-          playLcarsBeep(440, 220);
-          appendGeminiLog('computer', '[UI-AKTION] Kein weiterer Vorwärts-Verlauf vorhanden.');
-        }
-      } else if (act === 'refresh' || act === 'reload' || act === 'aktualisieren') {
-        refreshCurrentView();
-        appendGeminiLog('computer', `[UI-AKTION] Sektion '${CATEGORY_NAMES[currentCategory] || currentCategory}' aktualisiert.`);
-      } else if (act === 'fullscreen' || act === 'vollbild') {
-        if (typeof toggleFullscreen === 'function') {
-          toggleFullscreen();
-          appendGeminiLog('computer', '[UI-AKTION] Vollbildmodus umgeschaltet.');
-        }
-      }
-      return;
-    }
-  }
-
-  // ==========================================================================
-  // CACTUS NEEDLE 3 INFERENZ & PROMPT ENGINE
-  // ==========================================================================
-  async function sendPromptToCactus(promptText) {
-    promptText = (promptText || '').trim();
-    if (!promptText) return;
-
-    playLcarsBeep(1200, 1600);
-    const turnInd = document.getElementById('geminiLiveTurnIndicator');
-    if (turnInd) turnInd.textContent = 'CACTUS INFERENZ...';
-    updateGeminiConnBadge('VERARBEITET...', 'var(--c-gold)', '#000');
-
-    // 1. Protokolliert im Subraum-Logbuch: [BENUTZER] promptText inklusive aktivem Modus
-    const modePrefix = cactusExecutionMode === 'live' ? '[🔴 LIVE]' : '[🧪 TEST]';
-    appendGeminiLog('user', `${modePrefix} ${promptText}`);
-
-    try {
-      const resp = await fetch('/api/cactus/process', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          prompt: promptText,
-          mode: cactusExecutionMode,
-          context: getDashboardUiContext()
-        })
-      });
-
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        const errMsg = errData.error || `HTTP ${resp.status} ${resp.statusText}`;
-        appendGeminiLog('error', errMsg);
-        updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-        if (turnInd) turnInd.textContent = 'FEHLER // INFERENZ';
-        playLcarsBeep(440, 220);
-        return;
-      }
-
-      const res = await resp.json();
-      if (!res.success && res.error) {
-        appendGeminiLog('error', res.error);
-        updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-        if (turnInd) turnInd.textContent = 'FEHLER // INFERENZ';
-        playLcarsBeep(440, 220);
-        return;
-      }
-
-      // 2. Protokolliert im Subraum-Logbuch: [CACTUS ENGINE] tool, confidence, latency, mode
-      let toolStr = 'Kein Tool-Aufruf (Direktantwort)';
-      if (res.tool_call && res.tool_call.name) {
-        const argsStr = res.tool_call.arguments ? JSON.stringify(res.tool_call.arguments) : '';
-        toolStr = `${res.tool_call.name}(${argsStr})`;
-      } else if (res.action) {
-        toolStr = `${res.action} [${res.entity_id || ''}]`;
-      }
-
-      const activeMode = (res.mode || cactusExecutionMode) === 'live' ? '🔴 LIVE' : '🧪 TEST';
-      const engineMsg = `Modus: ${activeMode} | Tool: ${toolStr} | Konfidenz: ${res.confidence}% | Latenz: ${res.latency_ms} ms`;
-      appendGeminiLog('cactus', engineMsg);
-
-      // 3. Protokolliert im Subraum-Logbuch: [COMPUTER] message
-      appendGeminiLog('computer', res.message || 'Befehl ausgeführt.');
-
-      // 4. Sprachausgabe (TTS): Liest message mit window.speechSynthesis vor und animiert das Ausgabemeter
-      speakCactusMessage(res.message || 'Befehl ausgeführt.');
-
-      // 5. UI-Aktionen im Dashboard ausführen (Kategorie-Umschaltung, Vor-/Zurück, Paginierung)
-      if (res.ui_action || (res.tool_call && ['navigate_section', 'paginate', 'ui_action'].includes(res.tool_call.name))) {
-        executeDashboardUiAction(res);
-      }
-
-    } catch (err) {
-      appendGeminiLog('error', `Verbindungsfehler: ${err.message}`);
-      updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-      if (turnInd) turnInd.textContent = 'FEHLER // NETZWERK';
-      playLcarsBeep(440, 220);
-    }
-  }
-
-  function runCactusTestCase(promptText) {
-    sendPromptToCactus(promptText);
-  }
-
-  function sendGeminiLiveText() {
-    const inp = document.getElementById('geminiLiveTextInput');
-    if (!inp) return;
-    const val = inp.value.trim();
-    if (!val) return;
-    inp.value = '';
-    sendPromptToCactus(val);
-  }
-
-  // ==========================================================================
-  // SPRACHAUSGABE (TTS) & AUSGABEMETER-ANIMATION
-  // ==========================================================================
-  function speakCactusMessage(message) {
-    if (!message) return;
-    if (!('speechSynthesis' in window)) {
-      console.warn('SpeechSynthesis API nicht verfügbar');
-      return;
-    }
-
-    try {
-      window.speechSynthesis.cancel();
-    } catch (e) {}
-    stopCactusTtsMeter();
-
-    const utter = new SpeechSynthesisUtterance(message);
-    utter.lang = 'de-DE';
-    utter.rate = 1.0;
-    utter.pitch = 1.0;
-
-    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const deVoice = voices.find(v => v.lang && (v.lang === 'de-DE' || v.lang.startsWith('de')));
-    if (deVoice) utter.voice = deVoice;
-
-    utter.onstart = () => {
-      isModelSpeaking = true;
-      updateGeminiConnBadge('SPRICHT...', 'var(--c-blue)', '#000');
-      const turnInd = document.getElementById('geminiLiveTurnIndicator');
-      if (turnInd) turnInd.textContent = 'BORDCOMPUTER SPRICHT...';
-      startCactusTtsMeter();
-    };
-
-    utter.onend = () => {
-      isModelSpeaking = false;
-      stopCactusTtsMeter();
-      updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', '#44dd88', '#000');
-      const turnInd = document.getElementById('geminiLiveTurnIndicator');
-      if (turnInd) turnInd.textContent = 'BEREIT // ZUHÖREN';
-      if (geminiLiveMode === 'live' && geminiLiveChannelOpen) {
-        startLiveRecognition();
-      }
-    };
-
-    utter.onerror = (e) => {
-      isModelSpeaking = false;
-      stopCactusTtsMeter();
-      updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', '#44dd88', '#000');
-      const turnInd = document.getElementById('geminiLiveTurnIndicator');
-      if (turnInd) turnInd.textContent = 'BEREIT // ZUHÖREN';
-      if (geminiLiveMode === 'live' && geminiLiveChannelOpen) {
-        startLiveRecognition();
-      }
-    };
-
-    window.speechSynthesis.speak(utter);
-  }
-
-  function startCactusTtsMeter() {
-    stopCactusTtsMeter();
-    cactusTtsMeterInterval = setInterval(() => {
-      const level = Math.floor(Math.random() * 55) + 40;
-      renderGeminiOutputMeterOnly(level);
-    }, 90);
-  }
-
-  function stopCactusTtsMeter() {
-    if (cactusTtsMeterInterval) {
-      clearInterval(cactusTtsMeterInterval);
-      cactusTtsMeterInterval = null;
-    }
-    renderGeminiOutputMeterOnly(0);
-  }
-
-  function renderGeminiOutputMeterOnly(outLevel) {
-    const outText = document.getElementById('geminiOutLevelText');
-    if (outText) outText.textContent = outLevel + '%';
-
-    const outMeter = document.getElementById('geminiOutMeter');
-    if (outMeter) {
-      const segs = outMeter.children;
-      const activeCount = Math.round((outLevel / 100) * segs.length);
-      for (let i = 0; i < segs.length; i++) {
-        segs[i].className = 'lcars-meter-seg';
-        if (i < activeCount) {
-          if (i < 8) segs[i].classList.add('active-low');
-          else if (i < 10) segs[i].classList.add('active-mid');
-          else segs[i].classList.add('active-high');
-        }
-      }
-    }
-  }
-
-  function renderGeminiInputMeterOnly(inLevel) {
-    const inText = document.getElementById('geminiInLevelText');
-    if (inText) inText.textContent = inLevel + '%';
-
-    const inMeter = document.getElementById('geminiInMeter');
-    if (inMeter) {
-      const segs = inMeter.children;
-      const activeCount = Math.round((inLevel / 100) * segs.length);
-      for (let i = 0; i < segs.length; i++) {
-        segs[i].className = 'lcars-meter-seg';
-        if (i < activeCount) {
-          if (i < 8) segs[i].classList.add('active-low');
-          else if (i < 10) segs[i].classList.add('active-mid');
-          else segs[i].classList.add('active-high');
-        }
-      }
-    }
-  }
-
-  function startInputMeterAnim() {
-    if (!geminiInputAnalyser) {
-      if (cactusInMeterInterval) clearInterval(cactusInMeterInterval);
-      cactusInMeterInterval = setInterval(() => {
-        const level = Math.floor(Math.random() * 50) + 35;
-        renderGeminiInputMeterOnly(level);
-      }, 95);
-    }
-  }
-
-  function stopInputMeterAnim() {
-    if (cactusInMeterInterval) {
-      clearInterval(cactusInMeterInterval);
-      cactusInMeterInterval = null;
-    }
-    if (!geminiInputAnalyser) {
-      renderGeminiInputMeterOnly(0);
-    }
-  }
-
-  // ==========================================================================
-  // SPRACHEINGABE (STT) VIA LOKALES FASTER-WHISPER & MEDIARECORDER
-  // ==========================================================================
-  function getSupportedAudioMimeType() {
-    if (typeof MediaRecorder === 'undefined') return '';
-    const types = [
-      'audio/webm;codecs=opus',
-      'audio/webm',
-      'audio/ogg;codecs=opus',
-      'audio/ogg',
-      'audio/mp4'
-    ];
-    for (const t of types) {
-      if (MediaRecorder.isTypeSupported(t)) return t;
-    }
-    return '';
-  }
-
-  async function sendAudioToWhisper(audioBlob) {
-    if (!audioBlob || audioBlob.size < 500) {
-      const turnInd = document.getElementById('geminiLiveTurnIndicator');
-      if (turnInd && !isModelSpeaking) turnInd.textContent = 'BEREIT // ZUHÖREN';
-      updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', '#44dd88', '#000');
-      return;
-    }
-
-    const turnInd = document.getElementById('geminiLiveTurnIndicator');
-    if (turnInd) turnInd.textContent = 'WHISPER BASE INFERENZ (LOKAL)...';
-    updateGeminiConnBadge('STT INFERENZ...', 'var(--c-gold)', '#000');
-
-    const formData = new FormData();
-    formData.append('audio', audioBlob, 'subraum_speech.webm');
-    formData.append('mode', cactusExecutionMode);
-    formData.append('process', 'true');
-    formData.append('context', JSON.stringify(getDashboardUiContext()));
-
-    try {
-      const resp = await fetch('/api/voice/transcribe', {
-        method: 'POST',
-        body: formData
-      });
-
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        const errMsg = errData.error || `HTTP ${resp.status} ${resp.statusText}`;
-        appendGeminiLog('error', `STT Fehler: ${errMsg}`);
-        updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-        if (turnInd) turnInd.textContent = 'FEHLER // STT';
-        playLcarsBeep(440, 220);
-        return;
-      }
-
-      const res = await resp.json();
-      if (!res.success && res.error) {
-        appendGeminiLog('error', res.error);
-        updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-        if (turnInd) turnInd.textContent = 'FEHLER // INFERENZ';
-        playLcarsBeep(440, 220);
-        return;
-      }
-
-      const recognized = (res.text || '').trim();
-      if (!recognized) {
-        if (turnInd) turnInd.textContent = 'KEINE SPRACHE ERKANNT';
-        updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', '#44dd88', '#000');
-        return;
-      }
-
-      if (turnInd) {
-        turnInd.textContent = `ERKANNT: "${recognized}"`;
-      }
-
-      // Log User speech
-      const modePrefix = cactusExecutionMode === 'live' ? '[🔴 LIVE]' : '[🧪 TEST]';
-      appendGeminiLog('user', `${modePrefix} ${recognized}`);
-
-      // Log Cactus Engine result
-      let toolStr = 'Kein Tool-Aufruf (Direktantwort)';
-      if (res.tool_call && res.tool_call.name) {
-        const argsStr = res.tool_call.arguments ? JSON.stringify(res.tool_call.arguments) : '';
-        toolStr = `${res.tool_call.name}(${argsStr})`;
-      } else if (res.action) {
-        toolStr = `${res.action} [${res.entity_id || ''}]`;
-      }
-      const activeMode = (res.mode || cactusExecutionMode) === 'live' ? '🔴 LIVE' : '🧪 TEST';
-      const engineMsg = `Modus: ${activeMode} | Tool: ${toolStr} | Konfidenz: ${res.confidence}% | Latenz: ${res.latency_ms} ms`;
-      appendGeminiLog('cactus', engineMsg);
-
-      // Log Computer response
-      appendGeminiLog('computer', res.message || 'Befehl ausgeführt.');
-
-      // Update badge & sound
-      updateGeminiConnBadge('STATUS: ON-DEVICE BEREIT', '#44dd88', '#000');
-      playLcarsBeep(1200, 1600);
-
-      // TTS speech output
-      speakCactusMessage(res.message || 'Befehl ausgeführt.');
-
-      // 5. UI-Aktionen im Dashboard ausführen (Kategorie-Umschaltung, Vor-/Zurück, Paginierung)
-      if (res.ui_action || (res.tool_call && ['navigate_section', 'paginate', 'ui_action'].includes(res.tool_call.name))) {
-        executeDashboardUiAction(res);
-      }
-
-    } catch (err) {
-      appendGeminiLog('error', `Verbindungsfehler STT: ${err.message}`);
-      updateGeminiConnBadge('FEHLER', 'var(--c-red)', '#fff');
-      if (turnInd) turnInd.textContent = 'FEHLER // NETZWERK';
-      playLcarsBeep(440, 220);
-    }
-  }
-
-  function startLiveRecognition() {
-    cactusIsLiveListening = true;
-    startGeminiAudioCapture();
-    const turnInd = document.getElementById('geminiLiveTurnIndicator');
-    if (turnInd && !isModelSpeaking) turnInd.textContent = 'LIVE // ZUHÖREN (WHISPER BASE)...';
-    updateGeminiConnBadge('LIVE // ZUHÖREN', '#44dd88', '#000');
-  }
-
-  function stopLiveRecognition() {
-    cactusIsLiveListening = false;
-    if (cactusMediaRecorder && cactusMediaRecorder.state !== 'inactive') {
-      try { cactusMediaRecorder.stop(); } catch (e) {}
-    }
-    cactusIsRecording = false;
-  }
-
-  // ==========================================================================
-  // PUSH-TO-TALK LISTENER (TASTE & LEERTASTE) VIA MEDIARECORDER
-  // ==========================================================================
-  async function startCactusPttRecording() {
-    if (isPttActive) return;
-    if (isModelSpeaking || ('speechSynthesis' in window && window.speechSynthesis.speaking)) {
-      stopAllGeminiAudio();
-    }
-
-    isPttActive = true;
-    const pttBtn = document.getElementById('btnGeminiPttAction');
-    if (pttBtn) {
-      pttBtn.style.background = 'var(--c-primary)';
-      pttBtn.style.color = '#000';
-      pttBtn.style.borderColor = 'var(--c-primary)';
-      pttBtn.textContent = '🔴 SPRECHEN... (AUFNAHME AKTIV)';
-    }
-    const turnInd = document.getElementById('geminiLiveTurnIndicator');
-    if (turnInd) turnInd.textContent = 'COMMANDER SPRICHT (PTT)...';
-    updateGeminiConnBadge('AUFNAHME...', 'var(--c-primary)', '#000');
-    playLcarsBeep(880, 1760);
-
-    const stream = await startGeminiAudioCapture();
-    if (!stream) {
-      appendGeminiLog('error', 'Mikrofon nicht verfügbar oder Zugriff verweigert.');
-      stopCactusPttRecording();
-      return;
-    }
-
-    try {
-      const mime = getSupportedAudioMimeType();
-      cactusAudioChunks = [];
-      cactusMediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
-      cactusMediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) cactusAudioChunks.push(e.data);
-      };
-      cactusMediaRecorder.onstop = () => {
-        const audioBlob = new Blob(cactusAudioChunks, { type: cactusMediaRecorder.mimeType || 'audio/webm' });
-        cactusAudioChunks = [];
-        sendAudioToWhisper(audioBlob);
-      };
-      cactusMediaRecorder.start(100);
-      cactusIsRecording = true;
-    } catch (err) {
-      console.warn('[PTT] MediaRecorder Start Fehler:', err);
-    }
-  }
-
-  function stopCactusPttRecording() {
-    if (!isPttActive) return;
-    isPttActive = false;
-
-    const pttBtn = document.getElementById('btnGeminiPttAction');
-    if (pttBtn) {
-      pttBtn.style.background = 'rgba(186,164,229,0.15)';
-      pttBtn.style.color = 'var(--c-secondary)';
-      pttBtn.style.borderColor = 'var(--c-secondary)';
-      pttBtn.textContent = '🎙️ SPRECHEN (GEDRÜCKT HALTEN / LEERTASTE)';
-    }
-    playLcarsBeep(1200, 880);
-
-    if (cactusMediaRecorder && cactusMediaRecorder.state !== 'inactive') {
-      try {
-        cactusMediaRecorder.stop();
-      } catch (err) {}
-      cactusIsRecording = false;
-    }
-  }
-
-  function setupGeminiPttListeners() {
-    const pttBtn = document.getElementById('btnGeminiPttAction');
-    if (!pttBtn || pttBtn.dataset.bound === 'true') return;
-    pttBtn.dataset.bound = 'true';
-
-    const startPtt = (e) => {
-      if (e) e.preventDefault();
-      if (geminiLiveMode !== 'ptt' || isPttActive) return;
-      startCactusPttRecording();
-    };
-
-    const stopPtt = (e) => {
-      if (e) e.preventDefault();
-      if (!isPttActive) return;
-      stopCactusPttRecording();
-    };
-
-    pttBtn.addEventListener('mousedown', startPtt);
-    pttBtn.addEventListener('mouseup', stopPtt);
-    pttBtn.addEventListener('mouseleave', stopPtt);
-
-    pttBtn.addEventListener('touchstart', startPtt, { passive: false });
-    pttBtn.addEventListener('touchend', stopPtt, { passive: false });
-    pttBtn.addEventListener('touchcancel', stopPtt, { passive: false });
-
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && currentCategory === 'gemini_live' && geminiLiveMode === 'ptt') {
-        const activeTag = document.activeElement ? document.activeElement.tagName : '';
-        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
-        if (!e.repeat) {
-          startPtt(e);
-        }
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' && currentCategory === 'gemini_live' && geminiLiveMode === 'ptt') {
-        const activeTag = document.activeElement ? document.activeElement.tagName : '';
-        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
-        stopPtt(e);
-      }
-    });
-  }
-
-  // ==========================================================================
-  // WEB AUDIO API MIKROFON & VISUALIZER
-  // ==========================================================================
-  async function startGeminiAudioCapture() {
-    if (geminiAudioStream) return geminiAudioStream;
-    try {
-      const audioCtx = getAudioCtx();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
-
-      geminiAudioStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: false,
-          autoGainControl: true
-        }
-      });
-
-      geminiAudioSourceNode = audioCtx.createMediaStreamSource(geminiAudioStream);
-      geminiInputAnalyser = audioCtx.createAnalyser();
-      geminiInputAnalyser.fftSize = 64;
-      geminiAudioSourceNode.connect(geminiInputAnalyser);
-
-      startGeminiVisualizer();
-      return geminiAudioStream;
-    } catch (err) {
-      console.warn('Mikrofon-Zugriff via Web Audio API nicht verfügbar:', err);
-      return null;
-    }
-  }
-
-  function stopGeminiAudioCapture() {
-    if (geminiAudioSourceNode) {
-      try { geminiAudioSourceNode.disconnect(); } catch (e) {}
-      geminiAudioSourceNode = null;
-    }
-    if (geminiAudioStream) {
-      try { geminiAudioStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-      geminiAudioStream = null;
-    }
-    geminiInputAnalyser = null;
-    stopGeminiVisualizer();
-  }
-
-  function startGeminiVisualizer() {
-    if (geminiVizAnimId) return;
-
-    function renderFrame() {
-      if (currentCategory !== 'gemini_live') {
-        geminiVizAnimId = requestAnimationFrame(renderFrame);
-        return;
-      }
-
-      let inLevel = 0;
-      if (geminiInputAnalyser && !geminiLiveMuted && (geminiLiveMode === 'live' || isPttActive)) {
-        const data = new Uint8Array(geminiInputAnalyser.frequencyBinCount);
-        geminiInputAnalyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        inLevel = Math.min(100, Math.round((sum / data.length / 255) * 160));
-        renderGeminiInputMeterOnly(inLevel);
-
-        // VAD handling for Live Mode
-        if (geminiLiveMode === 'live' && cactusIsLiveListening && !isModelSpeaking) {
-          const now = Date.now();
-          if (inLevel > 18) {
-            cactusLastVoiceTime = now;
-            if (!cactusIsRecording && geminiAudioStream) {
-              try {
-                const mime = getSupportedAudioMimeType();
-                cactusAudioChunks = [];
-                cactusMediaRecorder = new MediaRecorder(geminiAudioStream, mime ? { mimeType: mime } : {});
-                cactusMediaRecorder.ondataavailable = (e) => {
-                  if (e.data && e.data.size > 0) cactusAudioChunks.push(e.data);
-                };
-                cactusMediaRecorder.onstop = () => {
-                  const blob = new Blob(cactusAudioChunks, { type: cactusMediaRecorder.mimeType || 'audio/webm' });
-                  cactusAudioChunks = [];
-                  sendAudioToWhisper(blob);
-                };
-                cactusMediaRecorder.start(100);
-                cactusIsRecording = true;
-                const turnInd = document.getElementById('geminiLiveTurnIndicator');
-                if (turnInd) turnInd.textContent = 'SPRACHE ERKANNT // AUFNAHME...';
-                updateGeminiConnBadge('SPRICHT...', 'var(--c-primary)', '#000');
-              } catch (e) {
-                console.warn('[LIVE VAD] Recorder Start Fehler:', e);
-              }
-            }
-          } else if (cactusIsRecording && (now - cactusLastVoiceTime > 1200)) {
-            cactusIsRecording = false;
-            if (cactusMediaRecorder && cactusMediaRecorder.state !== 'inactive') {
-              try { cactusMediaRecorder.stop(); } catch (e) {}
-            }
-          }
-        }
-      }
-
-      geminiVizAnimId = requestAnimationFrame(renderFrame);
-    }
-
-    geminiVizAnimId = requestAnimationFrame(renderFrame);
-  }
-
-  function stopGeminiVisualizer() {
-    if (geminiVizAnimId) {
-      cancelAnimationFrame(geminiVizAnimId);
-      geminiVizAnimId = null;
-    }
-    renderGeminiInputMeterOnly(0);
-  }
-
-  function stopAllGeminiAudio() {
-    if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (e) {}
-    }
-    stopCactusTtsMeter();
-    geminiActiveAudioSources.forEach(src => {
-      try { src.stop(); } catch (e) {}
-    });
-    geminiActiveAudioSources = [];
-    isModelSpeaking = false;
-    const audioCtx = getAudioCtx();
-    if (audioCtx) geminiNextPlaybackTime = audioCtx.currentTime;
-  }
-
-  // ==========================================================================
-  // TRANSKRIPT & SUBRAUM LOGBUCH
-  // ==========================================================================
-  function appendGeminiLog(role, text) {
-    if (!text && text !== '') return;
-    const box = document.getElementById('geminiLiveTranscript');
-    if (!box) return;
-
-    const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const row = document.createElement('div');
-    row.style.wordBreak = 'break-word';
-
-    if (role === 'user') {
-      row.innerHTML = `<span style="color:#888;">[${timeStr}]</span> <span style="color:var(--c-primary); font-weight:700;">[BENUTZER]:</span> <span style="color:#fff;">${escapeHtml(text)}</span>`;
-    } else if (role === 'cactus') {
-      row.innerHTML = `<span style="color:#888;">[${timeStr}]</span> <span style="color:var(--c-gold); font-weight:700;">[CACTUS ENGINE]:</span> <span style="color:#ffe066; font-family:var(--mono-family); font-size:0.82rem;">${escapeHtml(text)}</span>`;
-    } else if (role === 'model' || role === 'computer') {
-      row.innerHTML = `<span style="color:#888;">[${timeStr}]</span> <span style="color:var(--c-secondary); font-weight:700;">[COMPUTER]:</span> <span style="color:#e0e8ff;">${escapeHtml(text)}</span>`;
-    } else if (role === 'error') {
-      row.innerHTML = `<span style="color:#888;">[${timeStr}]</span> <span style="color:var(--c-red); font-weight:700;">[FEHLER]:</span> <span style="color:var(--c-red);">${escapeHtml(text)}</span>`;
-    } else {
-      row.innerHTML = `<span style="color:#888;">[${timeStr}]</span> <span style="color:var(--c-gold);">[SYSTEM]:</span> <span style="color:#ccc;">${escapeHtml(text)}</span>`;
-    }
-
-    box.appendChild(row);
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function clearGeminiLiveTranscript() {
-    playLcarsBeep(880, 440);
-    const box = document.getElementById('geminiLiveTranscript');
-    if (box) {
-      box.innerHTML = '<div style="color:#666; font-style:italic;">[SYSTEM] Subraum-Logbuch zurückgesetzt.</div>';
-    }
-  }
-
-  // ==========================================================================
   // DEV-TEAM KANBAN WORKFLOW CONTROLLER
+  // ==========================================================================
+  // DEV-TEAM CONTROLLER (HERMES KANBAN INTEGRATION)
   // ==========================================================================
   var lastDevteamTasksFingerprint = '';
   var lastDevteamStatsFingerprint = '';
   var devteamRefreshInterval = null;
   var isDevteamDispatching = false;
   var isDevteamCreatingTask = false;
+  var currentDevteamBoardFilter = 'all'; // 'all', 'dev-team', 'dev-team-free', 'solarexplorer', etc.
+  var devteamAvailableBoards = [];
+
+  function setDevteamBoardFilter(filter) {
+    currentDevteamBoardFilter = filter;
+    playLcarsBeep(750, 1100);
+
+    const container = document.getElementById('devteamBoardFilterContainer');
+    if (container) {
+      const buttons = container.querySelectorAll('button[data-board]');
+      buttons.forEach(btn => {
+        const b = btn.getAttribute('data-board');
+        const isActive = (b === filter);
+        const isFree = (b === 'dev-team-free' || b === 'solarexplorer' || btn.getAttribute('data-is-free') === 'true');
+        if (isActive) {
+          if (b === 'all') {
+            btn.style.background = 'var(--c-butterscotch)';
+            btn.style.color = '#000';
+          } else if (isFree) {
+            btn.style.background = '#00e5ff';
+            btn.style.color = '#000';
+          } else {
+            btn.style.background = 'var(--c-gold)';
+            btn.style.color = '#000';
+          }
+        } else {
+          btn.style.background = 'transparent';
+          btn.style.color = isFree ? '#00e5ff' : '#aaa';
+        }
+      });
+    }
+
+    lastDevteamTasksFingerprint = '';
+    lastDevteamStatsFingerprint = '';
+    fetchDevteamData(true);
+  }
+
+  async function loadDevteamBoards() {
+    try {
+      const resp = await fetch('/api/devteam/boards');
+      if (!resp.ok) return;
+      const boards = await resp.json();
+      if (!Array.isArray(boards)) return;
+      devteamAvailableBoards = boards;
+
+      const container = document.getElementById('devteamBoardFilterContainer');
+      if (container) {
+        let html = `
+          <button type="button" id="devteamFilterAll" data-board="all" onclick="setDevteamBoardFilter('all')" class="left-action-btn"
+                  style="border-radius:14px; border:none; padding:0.25rem 0.75rem; font-size:0.78rem; font-weight:700; ${currentDevteamBoardFilter === 'all' ? 'background:var(--c-butterscotch); color:#000;' : 'background:transparent; color:#aaa;'} cursor:pointer;">
+            ALLE
+          </button>
+        `;
+        boards.forEach(b => {
+          const isActive = (currentDevteamBoardFilter === b.key);
+          const isFree = !!b.is_free;
+          let label = escapeHtml(b.name ? b.name.toUpperCase() : b.key.toUpperCase());
+          if (b.key === 'dev-team') label = 'DEV-TEAM';
+          else if (b.key === 'dev-team-free') label = '⚡ FREE-DEV';
+          else if (b.key === 'solarexplorer') label = '🚀 SOLAR EXPLORER';
+          else if (isFree) label = '⚡ ' + label;
+
+          let bg = 'transparent';
+          let color = isFree ? '#00e5ff' : '#aaa';
+          if (isActive) {
+            bg = isFree ? '#00e5ff' : 'var(--c-gold)';
+            color = '#000';
+          }
+
+          html += `
+            <button type="button" id="devteamFilter_${escapeHtml(b.key)}" data-board="${escapeHtml(b.key)}" data-is-free="${isFree ? 'true' : 'false'}" onclick="setDevteamBoardFilter('${escapeHtml(b.key)}')" class="left-action-btn"
+                    style="border-radius:14px; border:none; padding:0.25rem 0.75rem; font-size:0.78rem; font-weight:700; background:${bg}; color:${color}; cursor:pointer;">
+              ${label}
+            </button>
+          `;
+        });
+        container.innerHTML = html;
+      }
+
+      // Synchronize modal board selector
+      const modalSelect = document.getElementById('devteamFormBoard');
+      if (modalSelect) {
+        const curVal = modalSelect.value;
+        let selectHtml = '';
+        boards.forEach(b => {
+          const isFree = !!b.is_free;
+          let label = escapeHtml(b.name) + ` (${escapeHtml(b.key)})`;
+          if (b.key === 'dev-team-free') label = 'Free-Dev-Team (dev-team-free)';
+          else if (b.key === 'solarexplorer') label = 'Solar Explorer (solarexplorer)';
+          else if (b.key === 'dev-team') label = 'Standard (dev-team)';
+
+          selectHtml += `<option value="${escapeHtml(b.key)}" ${isFree ? 'style="color:#00e5ff;"' : ''}>${label}</option>`;
+        });
+        modalSelect.innerHTML = selectHtml;
+        if (curVal && boards.some(b => b.key === curVal)) {
+          modalSelect.value = curVal;
+        }
+      }
+    } catch (e) {
+      console.warn('Fehler beim Laden der Devteam Boards:', e);
+    }
+  }
+
+  function onDevteamModalBoardChange(boardVal) {
+    const assigneeEl = document.getElementById('devteamFormAssignee');
+    if (!assigneeEl) return;
+    const isFree = (boardVal === 'dev-team-free' || boardVal === 'solarexplorer' || (boardVal && boardVal.includes('free')) || devteamAvailableBoards.some(b => b.key === boardVal && b.is_free));
+    if (isFree) {
+      assigneeEl.value = 'free-coder';
+    } else if (assigneeEl.value.startsWith('free-')) {
+      assigneeEl.value = 'coder';
+    }
+  }
 
   function getDevteamAssigneeColor(assignee) {
     if (!assignee) return 'var(--c-primary)';
     const a = String(assignee).toLowerCase();
+    if (a.startsWith('free-')) return '#00e5ff';
+    if (a === 'jennifer') return '#d47aff';
     if (a === 'coder') return 'var(--c-blue)';
     if (a === 'qa') return 'var(--c-gold)';
     if (a === 'reviewer') return 'var(--c-red)';
+    if (a === 'devops') return '#ff9900';
     return 'var(--c-secondary)';
   }
 
   function getDevteamAssigneeBg(assignee) {
     if (!assignee) return 'rgba(235, 148, 58, 0.15)';
     const a = String(assignee).toLowerCase();
+    if (a.startsWith('free-')) return 'rgba(0, 229, 255, 0.18)';
+    if (a === 'jennifer') return 'rgba(212, 122, 255, 0.2)';
     if (a === 'coder') return 'rgba(136, 153, 255, 0.18)';
     if (a === 'qa') return 'rgba(255, 204, 102, 0.18)';
     if (a === 'reviewer') return 'rgba(207, 79, 79, 0.18)';
+    if (a === 'devops') return 'rgba(255, 153, 0, 0.2)';
     return 'rgba(186, 164, 229, 0.18)';
   }
 
@@ -10497,14 +11019,18 @@
 
   async function fetchDevteamData(force) {
     try {
+      if (force || devteamAvailableBoards.length === 0) {
+        await loadDevteamBoards();
+      }
+      const q = encodeURIComponent(currentDevteamBoardFilter);
       const [tasksRes, statsRes] = await Promise.all([
-        fetch('/api/devteam/tasks'),
-        fetch('/api/devteam/stats')
+        fetch(`/api/devteam/tasks?board=${q}`),
+        fetch(`/api/devteam/stats?board=${q}`)
       ]);
 
       if (statsRes.ok) {
         const stats = await statsRes.json();
-        const statsFp = `${stats.total}:${stats.running}:${stats.blocked}:${stats.done}`;
+        const statsFp = `${stats.total}:${stats.running}:${stats.blocked}:${stats.done}:${currentDevteamBoardFilter}`;
         if (statsFp !== lastDevteamStatsFingerprint || force) {
           lastDevteamStatsFingerprint = statsFp;
           renderDevteamStats(stats);
@@ -10513,7 +11039,7 @@
 
       if (tasksRes.ok) {
         const tasks = await tasksRes.json();
-        const tasksFp = Array.isArray(tasks) ? tasks.map(t => `${t.id}:${t.status}:${t.assignee}:${t.title}:${t.started_at || ''}:${t.completed_at || ''}`).join('|') : '';
+        const tasksFp = Array.isArray(tasks) ? tasks.map(t => `${t.id}:${t.status}:${t.assignee}:${t.title}:${t.started_at || ''}:${t.completed_at || ''}:${t.board || ''}`).join('|') : '';
         if (tasksFp !== lastDevteamTasksFingerprint || force) {
           lastDevteamTasksFingerprint = tasksFp;
           renderDevteamBoard(Array.isArray(tasks) ? tasks : []);
@@ -10555,58 +11081,134 @@
     }
   }
 
+  window.toggleDevteamCardDetails = function(taskId) {
+    const el = document.getElementById('devteamCardDetails-' + taskId);
+    const icon = document.getElementById('devteamExpandIcon-' + taskId);
+    if (!el) return;
+    if (el.style.display === 'none' || !el.style.display) {
+      el.style.display = 'block';
+      if (icon) icon.textContent = '▼';
+    } else {
+      el.style.display = 'none';
+      if (icon) icon.textContent = '▶';
+    }
+  };
+
   function renderDevteamBoard(tasks) {
     const columns = {
-      'triage': document.getElementById('devteamCol-triage'),
       'ready': document.getElementById('devteamCol-ready'),
       'running': document.getElementById('devteamCol-running'),
       'blocked': document.getElementById('devteamCol-blocked'),
-      'done': document.getElementById('devteamCol-done')
+      'done': document.getElementById('devteamCol-done'),
+      'triage': document.getElementById('devteamCol-triage')
     };
 
-    const counts = { 'triage': 0, 'ready': 0, 'running': 0, 'blocked': 0, 'done': 0 };
-    const htmls = { 'triage': '', 'ready': '', 'running': '', 'blocked': '', 'done': '' };
+    const counts = { 'ready': 0, 'running': 0, 'blocked': 0, 'done': 0, 'triage': 0 };
+    const htmls = { 'ready': '', 'running': '', 'blocked': '', 'done': '' };
 
     tasks.forEach(task => {
-      let colKey = (task.status || '').toLowerCase();
-      if (colKey === 'todo' || colKey === 'scheduled') {
-        colKey = 'triage';
-      }
-      if (!columns[colKey]) {
-        colKey = 'triage';
+      let rawStatus = (task.status || '').toLowerCase();
+      let colKey = 'ready';
+      if (rawStatus === 'running' || rawStatus === 'in_progress' || rawStatus === 'active') {
+        colKey = 'running';
+      } else if (rawStatus === 'blocked' || rawStatus === 'failed' || rawStatus === 'crashed') {
+        colKey = 'blocked';
+      } else if (rawStatus === 'done' || rawStatus === 'completed') {
+        colKey = 'done';
+      } else {
+        colKey = 'ready';
       }
 
       counts[colKey] = (counts[colKey] || 0) + 1;
 
+      const bName = String(task.board || '').toLowerCase();
+      const aName = String(task.assignee || '').toLowerCase();
+      const isSolar = (bName === 'solarexplorer');
+      const isFreeDev = (bName === 'dev-team-free');
+      const isFreeAssignee = aName.startsWith('free-');
+      const isCyan = (isSolar || isFreeDev || isFreeAssignee);
+
       const aColor = getDevteamAssigneeColor(task.assignee);
       const aBg = getDevteamAssigneeBg(task.assignee);
       const dotColor = getDevteamStatusDotColor(task.status);
-      const isRunning = (task.status === 'running');
+      const isRunning = (colKey === 'running');
+
+      const borderLeft = isCyan ? '5px solid #00e5ff' : `5px solid ${aColor}`;
+      const borderBox = isCyan ? 'border: 1px solid rgba(0, 229, 255, 0.45);' : 'border: 1px solid rgba(255, 255, 255, 0.08);';
+      const boxShadow = isCyan ? 'box-shadow: 0 0 10px rgba(0, 229, 255, 0.18);' : '';
+
+      let badgeHtml = '';
+      if (isSolar) {
+        badgeHtml = `<span style="display:inline-block; font-size:0.68rem; font-weight:800; font-family:var(--mono-family); padding:0.1rem 0.4rem; border-radius:3px; background:rgba(0, 229, 255, 0.2); color:#00e5ff; border:1px solid #00e5ff88; letter-spacing:0.04em;">🚀 SOLAR EXPLORER</span>`;
+      } else if (isFreeDev || isFreeAssignee) {
+        badgeHtml = `<span style="display:inline-block; font-size:0.68rem; font-weight:800; font-family:var(--mono-family); padding:0.1rem 0.4rem; border-radius:3px; background:rgba(0, 229, 255, 0.2); color:#00e5ff; border:1px solid #00e5ff88; letter-spacing:0.04em;">⚡ FREE DEV</span>`;
+      } else if (task.board && bName !== 'dev-team') {
+        badgeHtml = `<span style="display:inline-block; font-size:0.68rem; font-weight:800; font-family:var(--mono-family); padding:0.1rem 0.4rem; border-radius:3px; background:rgba(255, 204, 102, 0.15); color:var(--c-butterscotch); border:1px solid rgba(255, 204, 102, 0.3); letter-spacing:0.04em;">${escapeHtml(task.board.toUpperCase())}</span>`;
+      }
+
+      // Laufzeit & Turns
+      const turns = (typeof task.turns === 'number') ? task.turns : (task.heartbeat_count || (colKey === 'done' ? (task.run_count || 1) : (isRunning ? 1 : 0)));
+      const maxTurns = task.goal_max_turns || (task.goal_mode ? 40 : 20);
+      let runtimeStr = '';
+      if (task.started_at) {
+        const end = task.completed_at ? Number(task.completed_at) : (isRunning ? Math.floor(Date.now() / 1000) : null);
+        if (end && end >= Number(task.started_at)) {
+          const diff = end - Number(task.started_at);
+          const m = Math.floor(diff / 60);
+          const s = diff % 60;
+          runtimeStr = `${m}m ${s}s`;
+        }
+      }
+
+      const summaryText = task.result || task.body || 'Keine Beschreibung hinterlegt.';
 
       htmls[colKey] += `
-        <div class="devteam-task-card" onclick="openDevteamTaskModal('${escapeHtml(task.id)}')"
-             style="background:#1a1a2e; border:1px solid rgba(255,255,255,0.08); border-left:5px solid ${aColor}; border-radius:0 8px 8px 0; padding:0.75rem; cursor:pointer; transition:transform 0.15s, border-color 0.15s; display:flex; flex-direction:column; gap:0.4rem;">
+        <div class="devteam-task-card" onclick="openDevteamTaskModal('${escapeHtml(task.id)}', '${escapeHtml(task.board || '')}')"
+             style="background:#1a1a2e; ${borderBox} border-left:${borderLeft}; border-radius:0 8px 8px 0; padding:0.75rem; cursor:pointer; transition:transform 0.15s, border-color 0.15s; display:flex; flex-direction:column; gap:0.4rem; ${boxShadow}">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-family:var(--mono-family); font-size:0.75rem; color:#888; font-weight:700;">#${escapeHtml(task.id)}</span>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${dotColor}; box-shadow:0 0 6px ${dotColor}; ${isRunning ? 'animation:lcarsPulse 1.2s infinite ease-in-out;' : ''}"></span>
-              <span style="font-size:0.72rem; font-family:var(--mono-family); color:#aaa; text-transform:uppercase;">${escapeHtml(task.status)}</span>
+            <div style="display:flex; align-items:center; gap:0.4rem;">
+              <span class="devteam-task-id" style="font-family:var(--mono-family); font-size:0.78rem; color:var(--c-butterscotch); font-weight:800; letter-spacing:0.04em;">#${escapeHtml(task.id)}</span>
+              ${badgeHtml}
+            </div>
+            <div class="devteam-status-badge ${isRunning ? 'pulse' : ''}" style="display:inline-flex; align-items:center; gap:5px; background:rgba(0,0,0,0.55); padding:0.18rem 0.55rem; border-radius:12px; border:1px solid ${dotColor}66;">
+              <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:${dotColor}; box-shadow:0 0 6px ${dotColor}; ${isRunning ? 'animation:lcarsPulse 1.2s infinite ease-in-out;' : ''}"></span>
+              <span style="font-size:0.7rem; font-family:var(--mono-family); font-weight:700; color:${dotColor}; text-transform:uppercase; letter-spacing:0.04em;">${escapeHtml(task.status)}</span>
             </div>
           </div>
           <div style="font-weight:700; font-size:0.88rem; color:#fff; line-height:1.3; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
             ${escapeHtml(task.title)}
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.25rem;">
-            <span style="display:inline-block; font-size:0.72rem; font-weight:700; font-family:var(--mono-family); text-transform:uppercase; padding:0.15rem 0.5rem; border-radius:4px; background:${aBg}; color:${aColor}; border:1px solid ${aColor}44;">
-              ${escapeHtml(task.assignee || 'UNASSIGNED')}
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.35rem; margin-top:0.25rem;">
+            <span class="devteam-agent-badge" style="display:inline-flex; align-items:center; font-size:0.72rem; font-weight:800; font-family:var(--mono-family); text-transform:uppercase; padding:0.18rem 0.55rem; border-radius:10px 4px 4px 10px; background:${aBg}; color:${aColor}; border:1px solid ${aColor}55; letter-spacing:0.04em;">
+              AGENT // ${escapeHtml(task.assignee || 'UNASSIGNED')}
             </span>
-            ${task.completed_at ? `<span style="font-size:0.7rem; font-family:var(--mono-family); color:#00e676;">✓ DONE</span>` : (task.started_at ? `<span style="font-size:0.7rem; font-family:var(--mono-family); color:var(--c-blue);">⚡ AKTIV</span>` : '')}
+            <span class="devteam-turns-badge" style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; font-family:var(--mono-family); font-weight:700; padding:0.18rem 0.5rem; border-radius:4px; background:rgba(255,255,255,0.06); color:var(--c-butterscotch); border:1px solid rgba(255,204,102,0.25);">
+              <span>🔄</span> <span>Turns: ${turns}/${maxTurns}</span>
+              ${runtimeStr ? `<span style="color:#aaa; margin-left:3px;">⏱️ ${runtimeStr}</span>` : ''}
+            </span>
+          </div>
+          <!-- Aufklappbare Details / Summary -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.35rem; padding-top:0.35rem; border-top:1px solid rgba(255,255,255,0.07);">
+            <button type="button" class="devteam-expand-btn" onclick="event.stopPropagation(); window.toggleDevteamCardDetails('${escapeHtml(task.id)}')"
+                    style="background:none; border:none; color:var(--c-blue); font-family:var(--mono-family); font-size:0.72rem; font-weight:700; cursor:pointer; padding:2px 4px; display:inline-flex; align-items:center; gap:4px;">
+              <span id="devteamExpandIcon-${escapeHtml(task.id)}">▶</span> <span>DETAILS / SUMMARY</span>
+            </button>
+            <button type="button" onclick="event.stopPropagation(); openDevteamTaskModal('${escapeHtml(task.id)}', '${escapeHtml(task.board || '')}')"
+                    style="background:none; border:none; color:#888; font-family:var(--mono-family); font-size:0.7rem; cursor:pointer; padding:2px 4px;">
+              INSPEKTOR ↗
+            </button>
+          </div>
+          <div id="devteamCardDetails-${escapeHtml(task.id)}" class="devteam-card-details" style="display:none; margin-top:0.4rem; padding:0.5rem; background:rgba(0,0,0,0.5); border-radius:6px; border:1px solid rgba(255,255,255,0.08); font-size:0.73rem; font-family:var(--mono-family); color:#ccc; line-height:1.4;">
+            <div style="color:var(--c-gold); font-weight:700; margin-bottom:0.25rem;">SUMMARY / PROTOKOLL:</div>
+            <div style="white-space:pre-wrap; word-break:break-word; max-height:130px; overflow-y:auto; color:#ddd; font-size:0.72rem; padding:0.3rem 0.45rem; background:rgba(255,255,255,0.03); border-radius:4px; margin-bottom:0.35rem; border:1px solid rgba(255,255,255,0.05);">${escapeHtml(summaryText)}</div>
+            ${task.workspace ? `<div style="font-size:0.7rem; color:#888; word-break:break-all; margin-bottom:0.2rem;">📁 <strong>Workspace:</strong> ${escapeHtml(task.workspace)}</div>` : ''}
+            <div style="font-size:0.68rem; color:#777;">Erstellt: ${formatDevteamTimestamp(task.created_at)}${task.completed_at ? ' // Abgeschlossen: ' + formatDevteamTimestamp(task.completed_at) : ''}</div>
           </div>
         </div>
       `;
     });
 
-    Object.keys(columns).forEach(key => {
+    ['ready', 'running', 'blocked', 'done'].forEach(key => {
       const colEl = columns[key];
       const countEl = document.getElementById('devteamColCount-' + key);
       if (countEl) countEl.textContent = counts[key] || 0;
@@ -10618,9 +11220,12 @@
         }
       }
     });
+    if (columns['triage']) columns['triage'].innerHTML = '';
+    const triageCountEl = document.getElementById('devteamColCount-triage');
+    if (triageCountEl) triageCountEl.textContent = '0';
   }
 
-  async function openDevteamTaskModal(taskId) {
+  async function openDevteamTaskModal(taskId, boardName) {
     playLcarsBeep(880, 1400);
     const modal = document.getElementById('devteamDetailModal');
     const modalTitle = document.getElementById('devteamDetailModalTitle');
@@ -10632,7 +11237,8 @@
     modal.style.display = 'flex';
 
     try {
-      const resp = await fetch('/api/devteam/task/' + encodeURIComponent(taskId));
+      const bParam = boardName ? `?board=${encodeURIComponent(boardName)}` : '';
+      const resp = await fetch('/api/devteam/task/' + encodeURIComponent(taskId) + bParam);
       if (!resp.ok) {
         modalBody.innerHTML = '<div style="padding:2rem; color:var(--c-red); font-family:var(--mono-family);">Fehler beim Laden des Tasks (Status ' + resp.status + ')</div>';
         return;
@@ -10641,6 +11247,22 @@
       const aColor = getDevteamAssigneeColor(t.assignee);
       const aBg = getDevteamAssigneeBg(t.assignee);
       const dotColor = getDevteamStatusDotColor(t.status);
+      const bName = String(t.board || '').toLowerCase();
+      const aName = String(t.assignee || '').toLowerCase();
+      const isSolar = (bName === 'solarexplorer');
+      const isFreeDev = (bName === 'dev-team-free');
+      const isFreeAssignee = aName.startsWith('free-');
+
+      let boardBadge = '';
+      if (isSolar) {
+        boardBadge = `<span style="display:inline-block; font-size:0.75rem; font-weight:800; font-family:var(--mono-family); padding:0.2rem 0.6rem; border-radius:4px; background:rgba(0, 229, 255, 0.2); color:#00e5ff; border:1px solid #00e5ff88;">🚀 SOLAR EXPLORER</span>`;
+      } else if (isFreeDev) {
+        boardBadge = `<span style="display:inline-block; font-size:0.75rem; font-weight:800; font-family:var(--mono-family); padding:0.2rem 0.6rem; border-radius:4px; background:rgba(0, 229, 255, 0.2); color:#00e5ff; border:1px solid #00e5ff88;">⚡ FREE DEV</span>`;
+      } else if (isFreeAssignee) {
+        boardBadge = `<span style="display:inline-block; font-size:0.75rem; font-weight:800; font-family:var(--mono-family); padding:0.2rem 0.6rem; border-radius:4px; background:rgba(0, 229, 255, 0.2); color:#00e5ff; border:1px solid #00e5ff88;">⚡ FREE DEV (${escapeHtml((t.board || '').toUpperCase())})</span>`;
+      } else {
+        boardBadge = `<span style="display:inline-block; font-size:0.75rem; font-weight:700; font-family:var(--mono-family); padding:0.2rem 0.6rem; border-radius:4px; background:rgba(255, 204, 102, 0.15); color:var(--c-butterscotch); border:1px solid rgba(255, 204, 102, 0.3);">${escapeHtml((t.board || 'DEV-TEAM').toUpperCase())}</span>`;
+      }
 
       let eventsHtml = '<div style="color:#777; font-size:0.8rem; font-style:italic;">Keine Events vorhanden</div>';
       if (Array.isArray(t.events) && t.events.length > 0) {
@@ -10691,6 +11313,7 @@
         <div style="margin-bottom:1.25rem;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
             <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              ${boardBadge}
               <span style="display:inline-block; font-size:0.8rem; font-weight:700; font-family:var(--mono-family); text-transform:uppercase; padding:0.2rem 0.6rem; border-radius:4px; background:${aBg}; color:${aColor}; border:1px solid ${aColor}44;">
                 ${escapeHtml(t.assignee || 'UNASSIGNED')}
               </span>
@@ -10760,6 +11383,15 @@
     playLcarsBeep(880, 1400);
     const form = document.getElementById('devteamNewTaskForm');
     if (form) form.reset();
+    const boardSelect = document.getElementById('devteamFormBoard');
+    if (boardSelect) {
+      if (currentDevteamBoardFilter && currentDevteamBoardFilter !== 'all' && currentDevteamBoardFilter !== 'free') {
+        boardSelect.value = currentDevteamBoardFilter;
+      } else {
+        boardSelect.value = 'dev-team';
+      }
+      onDevteamModalBoardChange(boardSelect.value);
+    }
     const modal = document.getElementById('devteamNewTaskModal');
     if (modal) modal.style.display = 'flex';
     const titleInput = document.getElementById('devteamFormTitle');
@@ -10782,19 +11414,21 @@
     if (e) e.preventDefault();
     if (isDevteamCreatingTask) return;
 
+    const boardEl = document.getElementById('devteamFormBoard');
     const titleEl = document.getElementById('devteamFormTitle');
     const bodyEl = document.getElementById('devteamFormBody');
     const assigneeEl = document.getElementById('devteamFormAssignee');
     const submitBtn = document.getElementById('btnDevteamSubmitTask');
     const spinner = document.getElementById('devteamSubmitTaskSpinner');
 
+    const board = boardEl ? boardEl.value.trim() : 'dev-team';
     const title = titleEl ? titleEl.value.trim() : '';
     if (!title) {
       alert('Bitte geben Sie einen Task-Titel ein.');
       return;
     }
     const body = bodyEl ? bodyEl.value.trim() : '';
-    const assignee = assigneeEl ? assigneeEl.value.trim() : 'coder';
+    const assignee = assigneeEl ? assigneeEl.value.trim() : (board === 'dev-team-free' ? 'free-coder' : 'coder');
 
     isDevteamCreatingTask = true;
     if (submitBtn) submitBtn.disabled = true;
@@ -10804,7 +11438,7 @@
       const resp = await fetch('/api/devteam/task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, body, assignee })
+        body: JSON.stringify({ title, body, assignee, board })
       });
       const data = await resp.json();
       if (resp.ok && data.success) {
@@ -10838,8 +11472,16 @@
     if (icon) icon.style.display = 'none';
     if (text) text.textContent = 'DISPATCHING...';
 
+    const dispatchBoard = (currentDevteamBoardFilter && currentDevteamBoardFilter !== 'all' && currentDevteamBoardFilter !== 'free')
+      ? currentDevteamBoardFilter
+      : 'dev-team';
+
     try {
-      const resp = await fetch('/api/devteam/dispatch', { method: 'POST' });
+      const resp = await fetch('/api/devteam/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: dispatchBoard })
+      });
       const data = await resp.json();
       if (resp.ok && data.success) {
         playLcarsBeep(1200, 1600);
@@ -10859,9 +11501,9 @@
   }
 
   function startDevteamAutoRefresh() {
-    if (devteamRefreshInterval) clearInterval(devteamRefreshInterval);
+    if (devteamRefreshInterval) return;
     devteamRefreshInterval = setInterval(() => {
-      if (currentCategory === 'devteam') {
+      if (!document.hidden && currentCategory === 'devteam') {
         fetchDevteamData(false);
       }
     }, 30000);
@@ -11243,9 +11885,9 @@
   }
 
   function startKnowledgeAutoRefresh() {
-    if (knowledgeRefreshInterval) clearInterval(knowledgeRefreshInterval);
+    if (knowledgeRefreshInterval) return;
     knowledgeRefreshInterval = setInterval(() => {
-      if (currentCategory === 'knowledge') {
+      if (!document.hidden && currentCategory === 'knowledge') {
         fetchKnowledgeData(false);
       }
     }, 30000);
@@ -11643,41 +12285,3149 @@
   }
 
   function startResearchAutoRefresh() {
-    if (researchRefreshInterval) clearInterval(researchRefreshInterval);
+    if (researchRefreshInterval) return;
     researchRefreshInterval = setInterval(() => {
-      if (currentCategory === 'research') {
+      if (!document.hidden && currentCategory === 'research') {
         fetchResearchData(false);
       }
     }, 30000);
   }
 
-  // Initialer Boot-Ablauf
+  // ── HEIZUNG (KASA / MATTER THERMOSTATE — DREHREGLER & EINZELGRAPHEN) ─────
+  var currentHeatingHours = 24;
+  var heatingEntitySignature = '';
+  var heatingThermostatTimer = null;
+  var heatingHistoryTimer = null;
+  var heatingToastTimer = null;
+  var heatingUndoTimer = null;
+  var heatingUndoData = null;
+  var heatingDialState = {};
+  var lastHeatingHistoryData = null;
+
+  var HEATING_DIAL_MIN = 14;
+  var HEATING_DIAL_MAX = 26;
+  var HEATING_DIAL_STEP = 0.5;
+  var HEATING_DIAL_START_DEG = -135;
+  var HEATING_DIAL_END_DEG = 135;
+  var HEATING_DIAL_SPAN_DEG = 270;
+  var HEATING_DIAL_CX = 100;
+  var HEATING_DIAL_CY = 100;
+  var HEATING_DIAL_RADIUS = 78;
+  var HEATING_SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function showHeatingToast(message, isError = false) {
+    let toast = document.getElementById('heatingToast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'heatingToast';
+      document.body.appendChild(toast);
+    }
+    toast.style.cssText = 'position:fixed; bottom:24px; right:24px; z-index:10000; padding:0.65rem 1.2rem; font-family:var(--font-family); font-weight:700; font-size:0.9rem; letter-spacing:0.05em; border-radius:4px; box-shadow:0 4px 18px rgba(0,0,0,0.7); text-transform:uppercase; transition:opacity 0.25s ease; background:' + (isError ? 'var(--c-red)' : 'var(--c-gold)') + '; color:#000; display:block; opacity:1;';
+    toast.textContent = message;
+    if (heatingToastTimer) clearTimeout(heatingToastTimer);
+    heatingToastTimer = setTimeout(() => {
+      toast.style.opacity = '0';
+      setTimeout(() => { toast.style.display = 'none'; }, 250);
+    }, isError ? 4500 : 2800);
+  }
+
+  function hideHeatingUndoToast() {
+    if (heatingUndoTimer) {
+      clearTimeout(heatingUndoTimer);
+      heatingUndoTimer = null;
+    }
+    heatingUndoData = null;
+    const toast = document.getElementById('heatingUndoToast');
+    if (toast) {
+      toast.style.display = 'none';
+    }
+  }
+
+  function showHeatingUndoToast(entityId, roomLabel, newValue, prevValue) {
+    // Vorherigen Rückgängig-Banner und alte Daten verwerfen
+    hideHeatingUndoToast();
+
+    let toast = document.getElementById('heatingUndoToast');
+    let textEl = document.getElementById('heatingUndoText');
+    let btn = document.getElementById('heatingUndoBtn');
+
+    if (!toast) {
+      const section = document.getElementById('section-heating') || document.body;
+      toast = document.createElement('div');
+      toast.id = 'heatingUndoToast';
+      toast.className = 'heating-undo-toast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+
+      textEl = document.createElement('span');
+      textEl.id = 'heatingUndoText';
+      textEl.className = 'heating-undo-text';
+
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'heatingUndoBtn';
+      btn.className = 'heating-undo-btn';
+      btn.textContent = 'RÜCKGÄNGIG';
+
+      toast.appendChild(textEl);
+      toast.appendChild(btn);
+      section.appendChild(toast);
+    }
+
+    heatingUndoData = {
+      entityId: entityId,
+      prevValue: prevValue,
+      roomLabel: roomLabel
+    };
+
+    if (textEl) {
+      textEl.textContent = roomLabel + ' auf ' + _formatHeatingTempDE(newValue) + ' °C gesetzt';
+    }
+    if (btn) {
+      btn.onclick = function() {
+        const undo = heatingUndoData;
+        hideHeatingUndoToast();
+        if (undo && undo.prevValue !== null && undo.prevValue !== undefined) {
+          setHeatingTarget(undo.entityId, undo.prevValue, { isUndo: true });
+        }
+      };
+    }
+
+    toast.style.display = 'flex';
+    heatingUndoTimer = setTimeout(function() {
+      hideHeatingUndoToast();
+    }, 12000);
+  }
+
+  function startHeatingPolling() {
+    if (currentCategory !== 'heating') return;
+    if (!heatingThermostatTimer) {
+      heatingThermostatTimer = setInterval(() => {
+        if (!document.hidden && currentCategory === 'heating') {
+          loadHeatingThermostats();
+        }
+      }, 30000);
+    }
+    if (!heatingHistoryTimer) {
+      heatingHistoryTimer = setInterval(() => {
+        if (!document.hidden && currentCategory === 'heating') {
+          loadHeatingHistory(currentHeatingHours || 24);
+        }
+      }, 300000);
+    }
+  }
+
+  function stopHeatingPolling() {
+    if (heatingThermostatTimer) {
+      clearInterval(heatingThermostatTimer);
+      heatingThermostatTimer = null;
+    }
+    if (heatingHistoryTimer) {
+      clearInterval(heatingHistoryTimer);
+      heatingHistoryTimer = null;
+    }
+  }
+
+  function _formatHeatingTempDE(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) {
+      return '--';
+    }
+    return Number(val).toFixed(1).replace('.', ',');
+  }
+
+  function _clampHeatingDialVal(val) {
+    const num = Number(val);
+    if (Number.isNaN(num)) return 20;
+    const snapped = Math.round(num / HEATING_DIAL_STEP) * HEATING_DIAL_STEP;
+    return Math.max(HEATING_DIAL_MIN, Math.min(HEATING_DIAL_MAX, snapped));
+  }
+
+  function _heatingTempToDeg(val) {
+    const num = Number(val);
+    const clamped = Number.isNaN(num)
+      ? 20
+      : Math.max(HEATING_DIAL_MIN, Math.min(HEATING_DIAL_MAX, num));
+    return HEATING_DIAL_START_DEG + ((clamped - HEATING_DIAL_MIN) / (HEATING_DIAL_MAX - HEATING_DIAL_MIN)) * HEATING_DIAL_SPAN_DEG;
+  }
+
+  function _heatingPolarToXY(cx, cy, r, deg) {
+    const rad = (deg - 90) * Math.PI / 180;
+    return {
+      x: cx + r * Math.cos(rad),
+      y: cy + r * Math.sin(rad)
+    };
+  }
+
+  function _heatingDescribeArc(cx, cy, r, startDeg, endDeg) {
+    if (endDeg - startDeg <= 0.1) return '';
+    const start = _heatingPolarToXY(cx, cy, r, startDeg);
+    const end = _heatingPolarToXY(cx, cy, r, endDeg);
+    const largeArcFlag = (endDeg - startDeg) > 180 ? 1 : 0;
+    return 'M ' + start.x.toFixed(2) + ' ' + start.y.toFixed(2) +
+           ' A ' + r + ' ' + r + ' 0 ' + largeArcFlag + ' 1 ' +
+           end.x.toFixed(2) + ' ' + end.y.toFixed(2);
+  }
+
+  function _heatingSvgEl(tag, attrs) {
+    const el = document.createElementNS(HEATING_SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(k => el.setAttribute(k, String(attrs[k])));
+    }
+    return el;
+  }
+
+  function _heatingPointerAngleDeg(dialEl, clientX, clientY) {
+    const rect = dialEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    return {
+      angle: Math.atan2(dy, dx) * (180 / Math.PI),
+      dist: Math.hypot(dx, dy)
+    };
+  }
+
+  function _heatingNormalizeAngleDelta(delta) {
+    // Normalisiert Winkeldifferenz sauber auf den Bereich -180..180 Grad
+    return ((delta + 180) % 360 + 360) % 360 - 180;
+  }
+
+  function _updateHeatingDialCurrentDot(state, currentTemp) {
+    if (!state || !state.currentDotEl) return;
+    if (currentTemp === null || currentTemp === undefined || Number.isNaN(Number(currentTemp))) {
+      state.currentDotEl.setAttribute('visibility', 'hidden');
+      return;
+    }
+    state.currentTemp = Number(currentTemp);
+    const pos = _heatingPolarToXY(HEATING_DIAL_CX, HEATING_DIAL_CY, HEATING_DIAL_RADIUS, _heatingTempToDeg(state.currentTemp));
+    state.currentDotEl.setAttribute('cx', pos.x.toFixed(2));
+    state.currentDotEl.setAttribute('cy', pos.y.toFixed(2));
+    state.currentDotEl.setAttribute('visibility', 'visible');
+  }
+
+  function _updateHeatingDialVisual(state, value, currentTemp) {
+    if (!state) return;
+    const numVal = Number(value);
+    const displayVal = Number.isNaN(numVal) ? 20 : numVal;
+    state.currentValue = displayVal;
+
+    const deg = _heatingTempToDeg(displayVal);
+    if (state.arcEl) {
+      const arcPath = _heatingDescribeArc(HEATING_DIAL_CX, HEATING_DIAL_CY, HEATING_DIAL_RADIUS, HEATING_DIAL_START_DEG, deg);
+      state.arcEl.setAttribute('d', arcPath);
+      state.arcEl.setAttribute('visibility', arcPath ? 'visible' : 'hidden');
+    }
+    if (state.pointerEl) {
+      state.pointerEl.setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' ' + HEATING_DIAL_CX + ' ' + HEATING_DIAL_CY + ')');
+    }
+    if (state.valueNumEl) {
+      state.valueNumEl.textContent = _formatHeatingTempDE(displayVal);
+    }
+    if (state.dialEl) {
+      state.dialEl.setAttribute('aria-valuenow', Number(displayVal).toFixed(1));
+      state.dialEl.setAttribute('aria-valuetext', _formatHeatingTempDE(displayVal) + ' °C');
+    }
+    if (currentTemp !== undefined) {
+      _updateHeatingDialCurrentDot(state, currentTemp);
+    }
+  }
+
+  function _initHeatingDial(dialEl, entityId, roomName) {
+    if (!dialEl) return null;
+    const existing = heatingDialState[entityId];
+    if (existing && existing.dialEl === dialEl && dialEl.dataset.dialReady === '1') {
+      if (roomName) {
+        existing.roomName = roomName;
+        dialEl.setAttribute('aria-label', roomName + ' Solltemperatur');
+      }
+      return existing;
+    }
+
+    let svg = dialEl.querySelector('svg.heating-dial-svg');
+    if (!svg) {
+      svg = _heatingSvgEl('svg', {
+        class: 'heating-dial-svg',
+        viewBox: '0 0 200 200',
+        width: '200',
+        height: '200',
+        'aria-hidden': 'true'
+      });
+      dialEl.innerHTML = '';
+      dialEl.appendChild(svg);
+    } else {
+      svg.setAttribute('viewBox', '0 0 200 200');
+      svg.setAttribute('width', '200');
+      svg.setAttribute('height', '200');
+      svg.innerHTML = '';
+    }
+
+    const cx = HEATING_DIAL_CX;
+    const cy = HEATING_DIAL_CY;
+    const r = HEATING_DIAL_RADIUS;
+    const monoFont = "'Share Tech Mono', monospace";
+
+    // 13 Hauptmarken (14..26, Schritt 1, Länge 8); jede zweite Marke beschriftet (14,16,…,26)
+    for (let temp = HEATING_DIAL_MIN; temp <= HEATING_DIAL_MAX; temp += 1) {
+      const deg = _heatingTempToDeg(temp);
+      const pIn = _heatingPolarToXY(cx, cy, 88, deg);
+      const pOut = _heatingPolarToXY(cx, cy, 96, deg);
+
+      svg.appendChild(_heatingSvgEl('line', {
+        x1: pIn.x.toFixed(2),
+        y1: pIn.y.toFixed(2),
+        x2: pOut.x.toFixed(2),
+        y2: pOut.y.toFixed(2),
+        stroke: '#9fb0c7',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        class: 'heating-dial-tick'
+      }));
+
+      if (temp % 2 === 0) {
+        const pLbl = _heatingPolarToXY(cx, cy, 56, deg);
+        const txt = _heatingSvgEl('text', {
+          x: pLbl.x.toFixed(2),
+          y: pLbl.y.toFixed(2),
+          fill: '#e8eef7',
+          'font-family': monoFont,
+          'font-size': '13',
+          'font-weight': '600',
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+          class: 'heating-dial-scale-num'
+        });
+        txt.textContent = String(temp);
+        svg.appendChild(txt);
+      }
+    }
+
+    // Deckender Hintergrund-Track (270°, r=78, Ringstärke 16)
+    svg.appendChild(_heatingSvgEl('path', {
+      d: _heatingDescribeArc(cx, cy, r, HEATING_DIAL_START_DEG, HEATING_DIAL_END_DEG),
+      fill: 'none',
+      stroke: '#2b3446',
+      'stroke-width': '16',
+      'stroke-linecap': 'round',
+      class: 'heating-dial-track'
+    }));
+
+    // Fortschrittsbogen bis Sollwert
+    const arcEl = _heatingSvgEl('path', {
+      d: '',
+      fill: 'none',
+      stroke: '#ffcc66',
+      'stroke-width': '16',
+      'stroke-linecap': 'round',
+      class: 'heating-dial-arc'
+    });
+    svg.appendChild(arcEl);
+
+    // Dezenter Ist-Temperatur-Punkt auf dem Track
+    const currentDotEl = _heatingSvgEl('circle', {
+      cx: String(cx),
+      cy: String(cy - r),
+      r: '3.5',
+      fill: '#60a5fa',
+      stroke: '#0b0f14',
+      'stroke-width': '1.5',
+      class: 'heating-dial-current-dot',
+      visibility: 'hidden'
+    });
+    svg.appendChild(currentDotEl);
+
+    // Zentrale Anzeige: Label "SOLL" (11px), Wert (34px), Einheit "°C" (14px)
+    const subText = _heatingSvgEl('text', {
+      x: String(cx),
+      y: '72',
+      fill: '#9fb0c7',
+      'font-family': monoFont,
+      'font-size': '11',
+      'font-weight': '600',
+      'letter-spacing': '1.2',
+      'text-anchor': 'middle',
+      'dominant-baseline': 'central',
+      class: 'heating-dial-sub'
+    });
+    subText.textContent = 'SOLL';
+    svg.appendChild(subText);
+
+    const valueNumEl = _heatingSvgEl('text', {
+      x: String(cx),
+      y: '103',
+      fill: '#ffd88a',
+      'font-family': monoFont,
+      'font-size': '34',
+      'font-weight': '700',
+      'text-anchor': 'middle',
+      'dominant-baseline': 'central',
+      class: 'heating-dial-value'
+    });
+    valueNumEl.textContent = '20,0';
+    svg.appendChild(valueNumEl);
+
+    const valueUnitEl = _heatingSvgEl('text', {
+      x: String(cx),
+      y: '129',
+      fill: '#c9d3e3',
+      'font-family': monoFont,
+      'font-size': '14',
+      'font-weight': '600',
+      'text-anchor': 'middle',
+      'dominant-baseline': 'central',
+      class: 'heating-dial-unit'
+    });
+    valueUnitEl.textContent = '°C';
+    svg.appendChild(valueUnitEl);
+
+    // Greifbarer Knopf am aktuellen Sollwert (r=10, #ffb45c, Kontur #0b0f14)
+    const pointerEl = _heatingSvgEl('g', {
+      class: 'heating-dial-pointer',
+      transform: 'rotate(0 ' + cx + ' ' + cy + ')'
+    });
+    pointerEl.appendChild(_heatingSvgEl('circle', {
+      cx: String(cx),
+      cy: String(cy - r),
+      r: '10',
+      fill: '#ffb45c',
+      stroke: '#0b0f14',
+      'stroke-width': '2',
+      class: 'heating-dial-knob'
+    }));
+    svg.appendChild(pointerEl);
+
+    const state = {
+      entityId: entityId,
+      roomName: roomName || entityId,
+      committedValue: 20,
+      currentValue: 20,
+      currentTemp: null,
+      available: true,
+      isDragging: false,
+      isSaving: false,
+      hasKeyboardEdit: false,
+      startAngle: 0,
+      lastAngle: 0,
+      dragDelta: 0,
+      startValue: 20,
+      wheelTimer: null,
+      dialEl: dialEl,
+      arcEl: arcEl,
+      pointerEl: pointerEl,
+      valueNumEl: valueNumEl,
+      currentDotEl: currentDotEl
+    };
+    heatingDialState[entityId] = state;
+
+    dialEl.setAttribute('tabindex', '0');
+    dialEl.setAttribute('role', 'slider');
+    dialEl.setAttribute('aria-valuemin', String(HEATING_DIAL_MIN));
+    dialEl.setAttribute('aria-valuemax', String(HEATING_DIAL_MAX));
+    dialEl.setAttribute('aria-label', state.roomName + ' Solltemperatur');
+    dialEl.dataset.dialReady = '1';
+
+    _updateHeatingDialVisual(state, 20);
+
+    // Relative Maus-/Pointer-Bedienung (kein Sprung beim Greifen)
+    dialEl.addEventListener('pointerdown', (ev) => {
+      if (!state.available || state.isSaving) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+
+      ev.preventDefault();
+      dialEl.focus({ preventScroll: true });
+      try {
+        dialEl.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+
+      if (state.wheelTimer) {
+        clearTimeout(state.wheelTimer);
+        state.wheelTimer = null;
+      }
+
+      const ptr = _heatingPointerAngleDeg(dialEl, ev.clientX, ev.clientY);
+      state.startAngle = ptr.angle;
+      state.lastAngle = ptr.angle;
+      state.dragDelta = 0;
+      state.startValue = state.currentValue;
+      state.isDragging = true;
+      state.hasKeyboardEdit = false;
+      dialEl.classList.add('is-dragging');
+    });
+
+    dialEl.addEventListener('pointermove', (ev) => {
+      if (!state.isDragging) return;
+      ev.preventDefault();
+
+      const ptr = _heatingPointerAngleDeg(dialEl, ev.clientX, ev.clientY);
+      // Zu nah am Mittelpunkt ignorieren, um Winkelsprünge zu vermeiden
+      if (ptr.dist < 6) return;
+
+      const stepDelta = _heatingNormalizeAngleDelta(ptr.angle - state.lastAngle);
+      state.lastAngle = ptr.angle;
+      state.dragDelta += stepDelta;
+
+      // Winkel-Delta auf den gültigen 14..26 °C Bereich begrenzen, damit Umkehren sofort reagiert
+      const minDelta = ((HEATING_DIAL_MIN - state.startValue) / (HEATING_DIAL_MAX - HEATING_DIAL_MIN)) * HEATING_DIAL_SPAN_DEG;
+      const maxDelta = ((HEATING_DIAL_MAX - state.startValue) / (HEATING_DIAL_MAX - HEATING_DIAL_MIN)) * HEATING_DIAL_SPAN_DEG;
+      state.dragDelta = Math.max(minDelta, Math.min(maxDelta, state.dragDelta));
+
+      const rawVal = state.startValue + (state.dragDelta / HEATING_DIAL_SPAN_DEG) * (HEATING_DIAL_MAX - HEATING_DIAL_MIN);
+      const nextVal = _clampHeatingDialVal(rawVal);
+      if (nextVal !== state.currentValue) {
+        _updateHeatingDialVisual(state, nextVal);
+      }
+    });
+
+    const finishDrag = (ev, cancelled) => {
+      if (!state.isDragging) return;
+      state.isDragging = false;
+      dialEl.classList.remove('is-dragging');
+      try {
+        if (dialEl.hasPointerCapture && dialEl.hasPointerCapture(ev.pointerId)) {
+          dialEl.releasePointerCapture(ev.pointerId);
+        }
+      } catch (e) {}
+
+      if (cancelled) {
+        _updateHeatingDialVisual(state, state.startValue);
+        return;
+      }
+
+      // Nur senden, wenn sich der Wert gegenüber dem Startwert geändert hat
+      if (Math.abs(state.currentValue - state.startValue) >= 0.01) {
+        setHeatingTarget(entityId, state.currentValue);
+      }
+    };
+
+    dialEl.addEventListener('pointerup', (ev) => finishDrag(ev, false));
+    dialEl.addEventListener('pointercancel', (ev) => finishDrag(ev, true));
+
+    // Mausrad über dem Dial: je Raste ±0,5 °C (nur wenn Sektion aktiv)
+    dialEl.addEventListener('wheel', (ev) => {
+      if (currentCategory !== 'heating') return;
+      if (!state.available || state.isSaving || state.isDragging) return;
+
+      ev.preventDefault();
+      const dir = ev.deltaY < 0 ? 1 : (ev.deltaY > 0 ? -1 : 0);
+      if (dir === 0) return;
+
+      const nextVal = _clampHeatingDialVal(state.currentValue + dir * HEATING_DIAL_STEP);
+      if (nextVal !== state.currentValue) {
+        state.hasKeyboardEdit = false;
+        _updateHeatingDialVisual(state, nextVal);
+      }
+
+      // Entprellt senden, damit mehrere Mausrad-Rasten in einem POST gebündelt werden
+      if (state.wheelTimer) clearTimeout(state.wheelTimer);
+      state.wheelTimer = setTimeout(() => {
+        state.wheelTimer = null;
+        if (!state.isDragging && !state.isSaving && Math.abs(state.currentValue - state.committedValue) >= 0.01) {
+          setHeatingTarget(entityId, state.currentValue);
+        }
+      }, 450);
+    }, { passive: false });
+
+    // Tastatur-Bedienung: Pfeile ±0,5, Home=14, End=26, Enter sendet
+    dialEl.addEventListener('keydown', (ev) => {
+      if (!state.available || state.isSaving || state.isDragging) return;
+
+      if (ev.key === 'ArrowUp' || ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = true;
+        _updateHeatingDialVisual(state, _clampHeatingDialVal(state.currentValue + HEATING_DIAL_STEP));
+      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = true;
+        _updateHeatingDialVisual(state, _clampHeatingDialVal(state.currentValue - HEATING_DIAL_STEP));
+      } else if (ev.key === 'Home') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = true;
+        _updateHeatingDialVisual(state, HEATING_DIAL_MIN);
+      } else if (ev.key === 'End') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = true;
+        _updateHeatingDialVisual(state, HEATING_DIAL_MAX);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = false;
+        _updateHeatingDialVisual(state, state.committedValue);
+      } else if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        state.hasKeyboardEdit = false;
+        if (Math.abs(state.currentValue - state.committedValue) >= 0.01) {
+          setHeatingTarget(entityId, state.currentValue);
+        }
+      }
+    });
+
+    dialEl.addEventListener('blur', () => {
+      if (!state.isDragging && !state.isSaving && state.hasKeyboardEdit) {
+        state.hasKeyboardEdit = false;
+        _updateHeatingDialVisual(state, state.committedValue);
+      }
+    });
+
+    return state;
+  }
+
+  function _hydrateExistingHeatingDials() {
+    const grid = document.getElementById('heatingGrid');
+    if (!grid) return;
+    const dials = grid.querySelectorAll('.heating-dial[data-entity-id]');
+    dials.forEach(dialEl => {
+      const eid = dialEl.dataset.entityId;
+      const roomName = dialEl.dataset.roomName || eid;
+      if (eid) {
+        _initHeatingDial(dialEl, eid, roomName);
+      }
+    });
+  }
+
+  function _getExistingHeatingSignature(grid) {
+    if (!grid) return '';
+    const cards = grid.querySelectorAll('.heating-card[data-entity-id]');
+    if (!cards.length) return '';
+    return Array.from(cards).map(c => c.dataset.entityId).join('|');
+  }
+
+  function _destroyAllHeatingCharts(grid) {
+    if (!grid || typeof Chart === 'undefined') return;
+    grid.querySelectorAll('canvas[id^="heatingChart-"]').forEach(canvas => {
+      const existing = Chart.getChart(canvas);
+      if (existing) {
+        try { existing.destroy(); } catch (e) {}
+      }
+    });
+  }
+
+  function _buildHeatingCard(t) {
+    const eid = t.entity_id;
+    const roomName = t.name || eid;
+
+    const card = document.createElement('article');
+    card.className = 'heating-card' + (t.available ? '' : ' heating-unavailable');
+    card.id = 'heatingCard-' + eid;
+    card.dataset.entityId = eid;
+    card.dataset.roomName = roomName;
+
+    // Kopfzeile: Raumname + Status + Ist-Temperatur groß
+    const head = document.createElement('div');
+    head.className = 'heating-card-head';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'heating-card-title-wrap';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'heating-card-name';
+    nameEl.textContent = roomName;
+
+    const stateEl = document.createElement('span');
+    stateEl.className = 'heating-card-state';
+    stateEl.id = 'heatingState-' + eid;
+    stateEl.textContent = t.available ? String(t.state || 'IDLE').toUpperCase() : 'NICHT VERFÜGBAR';
+
+    titleWrap.appendChild(nameEl);
+    titleWrap.appendChild(stateEl);
+
+    const curHead = document.createElement('div');
+    curHead.className = 'heating-card-current-head';
+
+    const curLabel = document.createElement('span');
+    curLabel.className = 'heating-current-label';
+    curLabel.textContent = 'IST';
+
+    const curVal = document.createElement('span');
+    curVal.className = 'heating-current-val';
+    curVal.id = 'heatingCurrent-' + eid;
+    curVal.textContent = (t.current_temperature !== null && t.current_temperature !== undefined)
+      ? _formatHeatingTempDE(t.current_temperature) + ' °C'
+      : '-- °C';
+
+    curHead.appendChild(curLabel);
+    curHead.appendChild(curVal);
+
+    head.appendChild(titleWrap);
+    head.appendChild(curHead);
+
+    // Inneres 2-Spalten-Raster: links Drehregler (~220px), rechts Einzelgraph
+    const body = document.createElement('div');
+    body.className = 'heating-card-body';
+
+    const dialCol = document.createElement('div');
+    dialCol.className = 'heating-dial-col';
+
+    const dialIst = document.createElement('div');
+    dialIst.className = 'heating-dial-ist';
+
+    const dialIstLbl = document.createElement('span');
+    dialIstLbl.className = 'heating-current-label';
+    dialIstLbl.textContent = 'IST-TEMP';
+
+    const dialIstVal = document.createElement('span');
+    dialIstVal.className = 'heating-dial-ist-val';
+    dialIstVal.id = 'heatingDialCurrent-' + eid;
+    dialIstVal.textContent = curVal.textContent;
+
+    dialIst.appendChild(dialIstLbl);
+    dialIst.appendChild(dialIstVal);
+
+    const dialEl = document.createElement('div');
+    dialEl.className = 'heating-dial';
+    dialEl.id = 'heatingDial-' + eid;
+    dialEl.dataset.entityId = eid;
+    dialEl.dataset.roomName = roomName;
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'heating-dial-hint';
+    hintEl.textContent = 'ZIEHEN ODER MAUSRAD · 14–26 °C';
+
+    dialCol.appendChild(dialIst);
+    dialCol.appendChild(dialEl);
+    dialCol.appendChild(hintEl);
+
+    const chartCol = document.createElement('div');
+    chartCol.className = 'heating-chart-col';
+
+    const chartPanel = document.createElement('div');
+    chartPanel.className = 'heating-chart-panel';
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'heatingChart-' + eid;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'heating-chart-overlay';
+    overlay.id = 'heatingOverlay-' + eid;
+    overlay.style.display = 'none';
+
+    chartPanel.appendChild(canvas);
+    chartPanel.appendChild(overlay);
+    chartCol.appendChild(chartPanel);
+
+    body.appendChild(dialCol);
+    body.appendChild(chartCol);
+
+    card.appendChild(head);
+    card.appendChild(body);
+
+    _initHeatingDial(dialEl, eid, roomName);
+    return card;
+  }
+
+  async function loadHeatingThermostats() {
+    const statusEl = document.getElementById('heatingLastUpdate');
+    const grid = document.getElementById('heatingGrid');
+    if (!grid) return;
+
+    try {
+      const resp = await fetch('/api/heating/thermostats');
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || ('HTTP ' + resp.status));
+      }
+      const data = await resp.json();
+      const thermostats = Array.isArray(data.thermostats) ? data.thermostats : [];
+
+      if (thermostats.length === 0) {
+        _destroyAllHeatingCharts(grid);
+        heatingDialState = {};
+        heatingEntitySignature = '__empty__';
+        grid.innerHTML = '<div class="lcars-card" style="color:var(--c-text-muted); font-family:var(--mono-family); font-size:0.85rem;">KEINE THERMOSTATE GEFUNDEN.</div>';
+        if (statusEl) statusEl.textContent = 'SYNC: ' + new Date().toLocaleTimeString('de-DE') + ' (0 GERÄTE)';
+        return;
+      }
+
+      const signature = thermostats.map(t => t.entity_id).join('|');
+      const domSig = _getExistingHeatingSignature(grid);
+      let rebuilt = false;
+
+      if (signature !== domSig) {
+        _destroyAllHeatingCharts(grid);
+        heatingDialState = {};
+        grid.innerHTML = '';
+        thermostats.forEach(t => {
+          grid.appendChild(_buildHeatingCard(t));
+        });
+        rebuilt = true;
+      }
+      heatingEntitySignature = signature;
+
+      // Karten aktualisieren ohne gerade gezogene Drehregler zurückzusetzen
+      thermostats.forEach(t => {
+        const eid = t.entity_id;
+        const roomName = t.name || eid;
+        const card = document.getElementById('heatingCard-' + eid);
+        const stateEl = document.getElementById('heatingState-' + eid);
+        const curEl = document.getElementById('heatingCurrent-' + eid);
+        const dialCurEl = document.getElementById('heatingDialCurrent-' + eid);
+        const dialEl = document.getElementById('heatingDial-' + eid);
+
+        if (card) {
+          card.classList.toggle('heating-unavailable', !t.available);
+          const nameNode = card.querySelector('.heating-card-name');
+          if (nameNode) nameNode.textContent = roomName;
+        }
+        if (stateEl) {
+          const stateText = t.available ? String(t.state || 'IDLE').toUpperCase() : 'NICHT VERFÜGBAR';
+          stateEl.textContent = stateText;
+          stateEl.classList.toggle('state-heat', Boolean(t.available && stateText === 'HEAT'));
+          stateEl.classList.toggle('state-idle', Boolean(t.available && stateText !== 'HEAT'));
+        }
+
+        const formattedIst = (t.current_temperature !== null && t.current_temperature !== undefined)
+          ? _formatHeatingTempDE(t.current_temperature) + ' °C'
+          : '-- °C';
+        if (curEl) curEl.textContent = formattedIst;
+        if (dialCurEl) dialCurEl.textContent = formattedIst;
+
+        const dialState = _initHeatingDial(dialEl, eid, roomName);
+        if (dialState) {
+          dialState.available = Boolean(t.available);
+          const serverTarget = (t.target_temperature !== null && t.target_temperature !== undefined)
+            ? Number(t.target_temperature)
+            : dialState.committedValue;
+          dialState.committedValue = serverTarget;
+
+          // Flag isDragging (sowie aktiver POST / Mausrad / Tastatur-Edit) schützt den Regler vor Rücksprüngen
+          if (!dialState.isDragging && !dialState.isSaving && !dialState.hasKeyboardEdit && !dialState.wheelTimer) {
+            _updateHeatingDialVisual(dialState, serverTarget, t.current_temperature);
+          } else {
+            _updateHeatingDialCurrentDot(dialState, t.current_temperature);
+          }
+        }
+      });
+
+      if (rebuilt && lastHeatingHistoryData) {
+        if (typeof ensureChart === 'function') {
+          ensureChart(() => renderHeatingHistoryCharts(lastHeatingHistoryData));
+        } else {
+          renderHeatingHistoryCharts(lastHeatingHistoryData);
+        }
+      }
+
+      if (statusEl) {
+        statusEl.textContent = 'SYNC: ' + new Date().toLocaleTimeString('de-DE') + ' (' + thermostats.length + ' THERMOSTATE)';
+      }
+    } catch (err) {
+      console.warn('loadHeatingThermostats error:', err);
+      if (statusEl) statusEl.textContent = 'SYNC FEHLER: ' + err.message;
+    }
+  }
+
+  function renderHeatingHistoryCharts(data) {
+    if (!data || typeof Chart === 'undefined') return;
+
+    const labels = Array.isArray(data.labels) ? data.labels : [];
+    const seriesList = Array.isArray(data.series) ? data.series : [];
+
+    const isVisionGlass = document.documentElement.getAttribute('data-theme') === 'vision-glass';
+    const gridColor = isVisionGlass ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)';
+    const tickColor = isVisionGlass ? '#475569' : '#aeb9cb';
+    const textColor = isVisionGlass ? '#151c22' : '#e8eef7';
+    const istColor = isVisionGlass ? '#c2410c' : '#ffcc66';
+    const sollColor = isVisionGlass ? '#0369a1' : '#7aa2ff';
+
+    seriesList.forEach(s => {
+      const canvas = document.getElementById('heatingChart-' + s.entity_id);
+      if (!canvas) return;
+
+      // Vorhandene Chart-Instanz dieses Canvas sauber entfernen
+      const existing = Chart.getChart(canvas);
+      if (existing) {
+        existing.destroy();
+      }
+
+      const currentArr = Array.isArray(s.current) ? s.current : [];
+      const targetArr = Array.isArray(s.target) ? s.target : [];
+
+      // Gültige Ist-Datenpunkte zählen
+      const validIstIndices = [];
+      currentArr.forEach((v, idx) => {
+        if (v !== null && v !== undefined && !Number.isNaN(Number(v))) {
+          validIstIndices.push(idx);
+        }
+      });
+
+      const hasSparseHistory = validIstIndices.length < 3;
+
+      // Overlay-Hinweis bei weniger als 3 Ist-Punkten ein-/ausblenden
+      const overlayEl = document.getElementById('heatingOverlay-' + s.entity_id);
+      if (overlayEl) {
+        if (hasSparseHistory) {
+          const sinceTime = (validIstIndices.length > 0 && labels[validIstIndices[0]])
+            ? labels[validIstIndices[0]]
+            : new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+          overlayEl.textContent = 'VERLAUF WIRD AUFGEBAUT — DATEN SEIT ' + sinceTime;
+          overlayEl.style.display = 'flex';
+        } else {
+          overlayEl.style.display = 'none';
+        }
+      }
+
+      const datasets = [
+        {
+          label: 'Ist',
+          data: currentArr,
+          borderColor: istColor,
+          backgroundColor: istColor,
+          borderWidth: 2,
+          pointRadius: 2,
+          pointHoverRadius: 4,
+          fill: false,
+          tension: 0.25,
+          spanGaps: false
+        },
+        {
+          label: 'Soll',
+          data: targetArr,
+          borderColor: sollColor,
+          backgroundColor: sollColor,
+          borderWidth: 2,
+          borderDash: [6, 4],
+          pointRadius: 2,
+          pointHoverRadius: 4,
+          fill: false,
+          tension: 0.15,
+          spanGaps: false
+        }
+      ];
+
+      // Bei weniger als 3 Punkten: durchgezogene dünne gestrichelte Sollwert-Referenz über den gesamten Zeitraum
+      if (hasSparseHistory && labels.length > 0) {
+        let refTarget = null;
+        for (let i = targetArr.length - 1; i >= 0; i--) {
+          if (targetArr[i] !== null && targetArr[i] !== undefined && !Number.isNaN(Number(targetArr[i]))) {
+            refTarget = Number(targetArr[i]);
+            break;
+          }
+        }
+        if (refTarget === null && heatingDialState[s.entity_id]) {
+          const ds = heatingDialState[s.entity_id];
+          if (ds.committedValue !== null && ds.committedValue !== undefined && !Number.isNaN(Number(ds.committedValue))) {
+            refTarget = Number(ds.committedValue);
+          }
+        }
+        if (refTarget !== null) {
+          datasets.push({
+            label: 'Soll-Referenz',
+            data: labels.map(() => refTarget),
+            borderColor: sollColor,
+            backgroundColor: sollColor,
+            borderWidth: 1.5,
+            borderDash: [5, 5],
+            pointRadius: 0,
+            pointHoverRadius: 0,
+            fill: false,
+            tension: 0
+          });
+        }
+      }
+
+      new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: datasets
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 180 },
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              align: 'end',
+              labels: {
+                color: textColor,
+                boxWidth: 16,
+                padding: 8,
+                filter: function(item) {
+                  return item.text !== 'Soll-Referenz';
+                },
+                font: {
+                  family: 'Share Tech Mono, monospace',
+                  size: 11
+                }
+              }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  const val = ctx.parsed && ctx.parsed.y;
+                  if (val === null || val === undefined || Number.isNaN(val)) {
+                    return ctx.dataset.label + ': -- °C';
+                  }
+                  return ctx.dataset.label + ': ' + _formatHeatingTempDE(val) + ' °C';
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                color: tickColor,
+                autoSkip: true,
+                maxTicksLimit: 8,
+                font: { family: 'Share Tech Mono, monospace', size: 10 }
+              },
+              grid: {
+                color: gridColor
+              }
+            },
+            y: {
+              min: 14,
+              max: 26,
+              ticks: {
+                stepSize: 2,
+                color: tickColor,
+                font: { family: 'Share Tech Mono, monospace', size: 10 },
+                callback: function(value) { return value + ' °C'; }
+              },
+              grid: {
+                color: gridColor
+              }
+            }
+          }
+        }
+      });
+    });
+  }
+
+  async function loadHeatingHistory(hours) {
+    const h = parseInt(hours || currentHeatingHours || 24, 10);
+    currentHeatingHours = Number.isNaN(h) ? 24 : Math.max(1, Math.min(72, h));
+
+    [24, 12, 6].forEach(opt => {
+      const btn = document.getElementById('heatingRange-' + opt);
+      if (btn) {
+        btn.classList.toggle('active-range', opt === currentHeatingHours);
+      }
+    });
+
+    try {
+      // Ein einziger Request versorgt alle sechs Einzelgraphen
+      const resp = await fetch('/api/heating/history?hours=' + encodeURIComponent(currentHeatingHours));
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || ('HTTP ' + resp.status));
+      }
+      const data = await resp.json();
+      lastHeatingHistoryData = data;
+      if (typeof ensureChart === 'function') {
+        ensureChart(() => renderHeatingHistoryCharts(data));
+      } else {
+        renderHeatingHistoryCharts(data);
+      }
+    } catch (err) {
+      console.warn('loadHeatingHistory error:', err);
+      const statusEl = document.getElementById('heatingLastUpdate');
+      if (statusEl) statusEl.textContent = 'VERLAUF FEHLER: ' + err.message;
+    }
+  }
+
+  async function setHeatingTarget(entityId, targetTemp, opts) {
+    const options = opts || {};
+    const statusEl = document.getElementById('heatingLastUpdate');
+    const state = heatingDialState[entityId];
+    // Vorherigen bestätigten Wert für Rückgängig und Fehler-Rollback merken
+    const prevValue = state ? state.committedValue : null;
+
+    // Ein neuer Setzvorgang verwirft einen ggf. offenen Rückgängig-Banner
+    hideHeatingUndoToast();
+
+    const temp = _clampHeatingDialVal(targetTemp);
+    if (Number.isNaN(Number(targetTemp))) {
+      const msg = 'Ungültiger Sollwert für ' + entityId;
+      showHeatingToast(msg, true);
+      if (statusEl) statusEl.textContent = 'FEHLER: ' + msg;
+      if (state && prevValue !== null) {
+        _updateHeatingDialVisual(state, prevValue);
+      }
+      return;
+    }
+
+    if (state) {
+      state.isSaving = true;
+      if (state.dialEl) state.dialEl.classList.add('is-saving');
+    }
+
+    try {
+      const resp = await fetch('/api/heating/setpoint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: entityId, temperature: temp })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.success) {
+        throw new Error(data.error || ('HTTP ' + resp.status));
+      }
+
+      const confirmedVal = (data.target_temperature !== null && data.target_temperature !== undefined)
+        ? Number(data.target_temperature)
+        : temp;
+
+      if (state) {
+        state.committedValue = confirmedVal;
+        _updateHeatingDialVisual(state, confirmedVal);
+      }
+
+      if (typeof playLcarsBeep === 'function') playLcarsBeep(880, 1320);
+
+      const roomLabel = (state && state.roomName) ? state.roomName : entityId;
+      const okMsg = roomLabel + ' auf ' + _formatHeatingTempDE(confirmedVal) + ' °C gesetzt';
+      if (!options.isUndo && prevValue !== null && prevValue !== undefined) {
+        showHeatingUndoToast(entityId, roomLabel, confirmedVal, prevValue);
+      } else {
+        showHeatingToast(okMsg, false);
+      }
+      if (statusEl) statusEl.textContent = 'OK: ' + okMsg;
+
+      await loadHeatingThermostats();
+      await loadHeatingHistory(currentHeatingHours || 24);
+    } catch (err) {
+      // Bei Fehler Drehregler auf alten bestätigten Wert zurücksetzen
+      if (state && prevValue !== null) {
+        _updateHeatingDialVisual(state, prevValue);
+      }
+      if (typeof playLcarsBeep === 'function') playLcarsBeep(300, 150);
+      const errMsg = 'Sollwert-Fehler: ' + err.message;
+      showHeatingToast(errMsg, true);
+      if (statusEl) statusEl.textContent = 'FEHLER: ' + err.message;
+    } finally {
+      if (state) {
+        state.isSaving = false;
+        if (state.dialEl) state.dialEl.classList.remove('is-saving');
+      }
+    }
+  }
+
+  // Vorgerenderte Drehregler sofort mit SVG-Skala und Events versehen
+  _hydrateExistingHeatingDials();
+
+  // =========================================================================
+  // HAUS // 2D-GRUNDRISSKARTE, GERÄTE & RAUM-ZUORDNUNG
+  // =========================================================================
+  var housePlan = null, houseDevices = [], houseCounts = {}, houseLevel = 'eg',
+      houseEditMode = false, houseSelectedDevice = null, houseSelectedRoom = null,
+      housePollTimer = null, housePoller = null, houseLastFingerprint = '',
+      houseDragging = null, houseLastSyncText = 'SYNC: BEREIT',
+      houseListenersBound = false;
+  var houseView = '2d';
+  var house3d = {
+    renderer: null,
+    scene: null,
+    camera: null,
+    controls: null,
+    root: null,
+    markerRoot: null,
+    labels: null,
+    raf: 0,
+    three: null,
+    OrbitControls: null,
+    GLTFLoader: null,
+    glbRoot: null,
+    glbLoading: null,
+    resizeBound: false,
+    tipEl: null,
+    hovered: null,
+    selectedMesh: null,
+    lastSignature: '',
+    lastLevel: '',
+    lastCamKey: '',
+    pointerBound: false,
+    raycaster: null,
+    pointerNdc: null,
+    resizeRetryRaf: 0
+  };
+
+  function _houseEscapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function _houseFormatArea(area) {
+    if (area === null || area === undefined || Number.isNaN(Number(area))) return '';
+    return Number(area).toFixed(2).replace('.', ',') + ' m²';
+  }
+
+  function _houseShortLabel(name, maxLen) {
+    const s = String(name || '').trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, Math.max(1, maxLen - 1)).trimEnd() + '…';
+  }
+
+  function _houseGetCurrentLevelObj() {
+    if (!housePlan || !Array.isArray(housePlan.levels)) return null;
+    return housePlan.levels.find(l => l.id === houseLevel) || housePlan.levels[0] || null;
+  }
+
+  function _houseGetRoomById(roomId) {
+    if (!housePlan || !Array.isArray(housePlan.levels) || !roomId) return null;
+    for (let i = 0; i < housePlan.levels.length; i++) {
+      const lvl = housePlan.levels[i];
+      const rooms = lvl.rooms || [];
+      for (let j = 0; j < rooms.length; j++) {
+        if (rooms[j].id === roomId) {
+          return Object.assign({}, rooms[j], { level: lvl.id, levelName: lvl.name, levelShort: lvl.short });
+        }
+      }
+    }
+    return null;
+  }
+
+  function _houseSetStatus(text) {
+    const el = document.getElementById('houseStatus');
+    if (el) el.textContent = text;
+  }
+
+  function _houseFormatTimeNow() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
+  function _houseComputeFingerprint(devices) {
+    if (!Array.isArray(devices)) return '';
+    return JSON.stringify(devices.map(d => ({
+      id: d.id,
+      room: d.room,
+      level: d.level,
+      x: d.x,
+      y: d.y,
+      active: d.active,
+      state_text: d.state_text,
+      values: d.values
+    })));
+  }
+
+  function _houseEnsureLevelTabs() {
+    const tabsEl = document.getElementById('houseLevelTabs');
+    if (!tabsEl || !housePlan || !Array.isArray(housePlan.levels)) return;
+    if (tabsEl.dataset.built === '1') {
+      tabsEl.querySelectorAll('button[data-level]').forEach(btn => {
+        btn.classList.toggle('active-range', btn.dataset.level === houseLevel);
+      });
+      return;
+    }
+    tabsEl.innerHTML = housePlan.levels.map(lvl => {
+      const activeCls = lvl.id === houseLevel ? ' active-range' : '';
+      const label = (lvl.short || lvl.id.toUpperCase()) + ' · ' + (lvl.name || lvl.id);
+      return '<button type="button" class="left-action-btn' + activeCls + '" data-level="' +
+        _houseEscapeHtml(lvl.id) + '" role="tab">' + _houseEscapeHtml(label) + '</button>';
+    }).join('');
+    tabsEl.dataset.built = '1';
+    tabsEl.addEventListener('click', function (evt) {
+      const btn = evt.target.closest('button[data-level]');
+      if (!btn) return;
+      selectHouseLevel(btn.dataset.level);
+    });
+  }
+
+  function _houseEnsureListeners() {
+    if (houseListenersBound) return;
+    const sec = document.getElementById('section-house');
+    if (!sec) return;
+    houseListenersBound = true;
+
+    const editBtn = document.getElementById('houseEditToggle');
+    if (editBtn) {
+      editBtn.addEventListener('click', function () {
+        setHouseEditMode(!houseEditMode);
+      });
+    }
+
+    const searchInp = document.getElementById('houseDeviceSearch');
+    if (searchInp) {
+      searchInp.addEventListener('input', function () {
+        renderHouseList();
+      });
+    }
+
+    const svg = document.getElementById('houseSvg2d');
+    if (svg) {
+      svg.addEventListener('pointerdown', _houseOnSvgPointerDown);
+    }
+
+    const onListChange = function (evt) {
+      const sel = evt.target.closest('select.house-assign-select');
+      if (!sel) return;
+      const devId = sel.dataset.device;
+      if (!devId) return;
+      handleHouseAssign(devId, sel.value);
+    };
+    const onListClick = function (evt) {
+      if (evt.target.closest('select, option, button')) return;
+      const row = evt.target.closest('.house-device-row');
+      if (!row) return;
+      const devId = row.dataset.device;
+      if (!devId) return;
+      _houseSelectDevice(devId, false);
+    };
+
+    const devList = document.getElementById('houseDeviceList');
+    const unList = document.getElementById('houseUnassignedList');
+    if (devList) {
+      devList.addEventListener('change', onListChange);
+      devList.addEventListener('click', onListClick);
+    }
+    if (unList) {
+      unList.addEventListener('change', onListChange);
+      unList.addEventListener('click', onListClick);
+    }
+  }
+
+  function startHousePolling() {
+    if (housePollTimer) return;
+    housePollTimer = setInterval(function () {
+      if (currentCategory !== 'house') return;
+      if (document.hidden) return;
+      if (houseDragging) return;
+      const searchEl = document.querySelector('#houseDeviceSearch');
+      if (searchEl && searchEl.matches(':focus')) return;
+      loadHouseData(false);
+    }, 30000);
+    housePoller = housePollTimer;
+  }
+
+  function stopHousePolling() {
+    if (housePollTimer) {
+      clearInterval(housePollTimer);
+      housePollTimer = null;
+      housePoller = null;
+    }
+  }
+
+  async function loadHouseData(force = false) {
+    const sec = document.getElementById('section-house');
+    const svg = document.getElementById('houseSvg2d');
+    if (!sec || !svg) return;
+
+    _houseEnsureListeners();
+
+    try {
+      let planResp = null;
+      let devResp = null;
+
+      if (!housePlan) {
+        const res = await Promise.all([
+          fetch('/api/house/plan', { credentials: 'same-origin' }),
+          fetch('/api/house/devices', { credentials: 'same-origin' })
+        ]);
+        planResp = res[0];
+        devResp = res[1];
+      } else {
+        devResp = await fetch('/api/house/devices', { credentials: 'same-origin' });
+      }
+
+      if ((planResp && planResp.status === 403) || (devResp && devResp.status === 403)) {
+        _houseSetStatus('KEIN ZUGRIFF');
+        return;
+      }
+      if ((planResp && planResp.status === 502) || (devResp && devResp.status === 502)) {
+        _houseSetStatus('HA FEHLER');
+        return;
+      }
+      if (planResp && !planResp.ok) {
+        _houseSetStatus('PLAN FEHLER (' + planResp.status + ')');
+        return;
+      }
+      if (!devResp || !devResp.ok) {
+        _houseSetStatus('FEHLER (' + (devResp ? devResp.status : 'NET') + ')');
+        return;
+      }
+
+      let isFirstRender = false;
+      if (planResp) {
+        housePlan = await planResp.json();
+        isFirstRender = true;
+        if (housePlan && Array.isArray(housePlan.levels) && !housePlan.levels.some(l => l.id === houseLevel)) {
+          houseLevel = housePlan.levels[0] ? housePlan.levels[0].id : 'eg';
+        }
+        _houseEnsureLevelTabs();
+      }
+
+      const devData = await devResp.json();
+      const nextDevices = Array.isArray(devData.devices) ? devData.devices : [];
+      const nextCounts = devData.counts || {
+        total: nextDevices.length,
+        assigned: nextDevices.filter(d => d.has_room).length,
+        unassigned: nextDevices.filter(d => !d.has_room).length
+      };
+      const fp = _houseComputeFingerprint(nextDevices);
+
+      houseDevices = nextDevices;
+      houseCounts = nextCounts;
+      houseLastSyncText = 'SYNC: ' + _houseFormatTimeNow();
+      if (!houseEditMode && houseView !== '3d') {
+        _houseSetStatus(houseLastSyncText);
+      }
+
+      if (force || isFirstRender || fp !== houseLastFingerprint) {
+        houseLastFingerprint = fp;
+        renderHouseSvg();
+        renderHouseList();
+        renderHouseRoomInfo();
+        if (houseView === '3d' && typeof renderHouse3D === 'function') {
+          renderHouse3D();
+        }
+      }
+    } catch (err) {
+      console.warn('loadHouseData error:', err);
+      _houseSetStatus('HA FEHLER');
+    }
+  }
+
+  function selectHouseLevel(level) {
+    if (!level) return;
+    houseLevel = level;
+    houseSelectedRoom = null;
+    _houseEnsureLevelTabs();
+    if (houseView === '3d' && typeof renderHouse3D === 'function') {
+      renderHouse3D();
+    } else {
+      renderHouseSvg();
+    }
+    renderHouseList();
+    renderHouseRoomInfo();
+  }
+
+  function setHouseEditMode(enabled) {
+    if (enabled === true && houseView === '3d' && typeof setHouseView === 'function') {
+      setHouseView('2d');
+    }
+    houseEditMode = Boolean(enabled);
+    const btn = document.getElementById('houseEditToggle');
+    const svg = document.getElementById('houseSvg2d');
+    if (btn) {
+      btn.classList.toggle('is-on', houseEditMode);
+      btn.textContent = houseEditMode ? '✎ EDIT-MODUS · AN' : '✎ EDIT-MODUS';
+    }
+    if (svg) {
+      svg.classList.toggle('edit-mode', houseEditMode);
+    }
+    _houseSetStatus(houseEditMode ? 'EDIT: GERÄTE ZIEHEN' : houseLastSyncText);
+  }
+
+  function renderHouseRoomInfo() {
+    const box = document.getElementById('houseRoomInfo');
+    if (!box) return;
+
+    if (!houseSelectedRoom) {
+      const lvl = _houseGetCurrentLevelObj();
+      const lvlName = lvl ? (lvl.short + ' · ' + lvl.name) : '';
+      const countLvl = houseDevices.filter(d => d.level === houseLevel).length;
+      box.innerHTML =
+        '<div class="house-room-info-title">' + _houseEscapeHtml(lvlName || 'RAUM AUSWÄHLEN') + '</div>' +
+        '<div class="house-room-info-meta">' +
+          '<span>Geräte auf Ebene: <strong>' + countLvl + '</strong></span>' +
+          '<span>Klick auf Raum zeigt Details</span>' +
+        '</div>';
+      return;
+    }
+
+    const room = _houseGetRoomById(houseSelectedRoom);
+    if (!room) {
+      houseSelectedRoom = null;
+      renderHouseRoomInfo();
+      return;
+    }
+
+    const devsInRoom = houseDevices.filter(d => d.room === room.id);
+    const areaStr = room.area !== null && room.area !== undefined ? _houseFormatArea(room.area) : '—';
+    const noteStr = room.area_note ? ' (' + room.area_note + ')' : '';
+    const assignTag = room.assignable ? 'ZUWEISBAR' : 'NICHT ZUWEISBAR';
+
+    box.innerHTML =
+      '<div class="house-room-info-title">' + _houseEscapeHtml(room.name) + '</div>' +
+      '<div class="house-room-info-meta">' +
+        '<span>Fläche: <strong>' + _houseEscapeHtml(areaStr + noteStr) + '</strong></span>' +
+        '<span>Geräte: <strong>' + devsInRoom.length + '</strong></span>' +
+        '<span>' + _houseEscapeHtml(assignTag) + '</span>' +
+      '</div>';
+  }
+
+  function _houseRoomPolygon(r) {
+    if (r && Array.isArray(r.polygon) && r.polygon.length >= 3) return r.polygon;
+    if (r && Array.isArray(r.rect) && r.rect.length === 4) {
+      const rx = Number(r.rect[0]) || 0, ry = Number(r.rect[1]) || 0,
+            rw = Number(r.rect[2]) || 1, rh = Number(r.rect[3]) || 1;
+      return [[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]];
+    }
+    return [[0, 0], [1, 0], [1, 1], [0, 1]];
+  }
+
+  function _housePolyBbox(poly) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const x = Number(poly[i][0]), y = Number(poly[i][1]);
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    if (!Number.isFinite(minX)) return [0, 0, 1, 1];
+    return [minX, minY, maxX - minX, maxY - minY];
+  }
+
+  function _housePolyArea(poly) {
+    let a = 0;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const p1 = poly[i], p2 = poly[(i + 1) % n];
+      a += Number(p1[0]) * Number(p2[1]) - Number(p2[0]) * Number(p1[1]);
+    }
+    return Math.abs(a) * 0.5;
+  }
+
+  function _houseDistPtSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    if (l2 <= 1e-12) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  function _houseDistPtPolyEdges(px, py, poly) {
+    let best = Infinity;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const p1 = poly[i], p2 = poly[(i + 1) % n];
+      const d = _houseDistPtSeg(px, py, Number(p1[0]), Number(p1[1]), Number(p2[0]), Number(p2[1]));
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function _housePointInPoly(px, py, poly, eps = 1e-6) {
+    if (!Array.isArray(poly) || poly.length < 3) return false;
+    if (_houseDistPtPolyEdges(px, py, poly) <= eps) return true;
+    let inside = false;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const x1 = Number(poly[i][0]), y1 = Number(poly[i][1]);
+      const x2 = Number(poly[(i + 1) % n][0]), y2 = Number(poly[(i + 1) % n][1]);
+      if ((y1 > py) !== (y2 > py)) {
+        const xInt = x1 + (py - y1) * (x2 - x1) / (y2 - y1);
+        if (px < xInt) inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function _housePolyCentroid(poly, bbox) {
+    const n = poly.length;
+    if (n < 3) {
+      const bb = bbox || _housePolyBbox(poly);
+      return { x: bb[0] + bb[2] * 0.5, y: bb[1] + bb[3] * 0.5 };
+    }
+    let a2 = 0, cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) {
+      const x1 = Number(poly[i][0]), y1 = Number(poly[i][1]);
+      const x2 = Number(poly[(i + 1) % n][0]), y2 = Number(poly[(i + 1) % n][1]);
+      const cr = x1 * y2 - x2 * y1;
+      a2 += cr;
+      cx += (x1 + x2) * cr;
+      cy += (y1 + y2) * cr;
+    }
+    if (Math.abs(a2) > 1e-9) {
+      cx /= 3 * a2;
+      cy /= 3 * a2;
+    } else {
+      cx = poly.reduce((s, p) => s + Number(p[0]), 0) / n;
+      cy = poly.reduce((s, p) => s + Number(p[1]), 0) / n;
+    }
+    if (_housePointInPoly(cx, cy, poly)) {
+      return { x: cx, y: cy };
+    }
+    const bb = bbox || _housePolyBbox(poly);
+    let best = { x: bb[0] + bb[2] * 0.5, y: bb[1] + bb[3] * 0.5 };
+    let bestD = -1;
+    for (let ix = 1; ix <= 9; ix++) {
+      for (let iy = 1; iy <= 9; iy++) {
+        const sx = bb[0] + bb[2] * (ix / 10);
+        const sy = bb[1] + bb[3] * (iy / 10);
+        if (_housePointInPoly(sx, sy, poly)) {
+          const d = _houseDistPtPolyEdges(sx, sy, poly);
+          if (d > bestD) { bestD = d; best = { x: sx, y: sy }; }
+        }
+      }
+    }
+    return best;
+  }
+
+  function _housePullIntoPoly(px, py, poly, bbox, margin = 0.10) {
+    const c = _housePolyCentroid(poly, bbox);
+    const cDist = _houseDistPtPolyEdges(c.x, c.y, poly);
+    const effMargin = Math.min(margin, Math.max(0.01, cDist * 0.5));
+    const isOk = (tx, ty) => _housePointInPoly(tx, ty, poly) && _houseDistPtPolyEdges(tx, ty, poly) >= effMargin;
+    if (isOk(px, py)) return { x: px, y: py };
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 26; k++) {
+      const mid = (lo + hi) * 0.5;
+      const tx = c.x + (px - c.x) * mid;
+      const ty = c.y + (py - c.y) * mid;
+      if (isOk(tx, ty)) lo = mid; else hi = mid;
+    }
+    return { x: c.x + (px - c.x) * lo, y: c.y + (py - c.y) * lo };
+  }
+
+  function _housePolyToPointsAttr(poly) {
+    return poly.map(p => Number(p[0]).toFixed(3) + ',' + Number(p[1]).toFixed(3)).join(' ');
+  }
+
+  function _housePolyToPathD(poly) {
+    if (!poly || !poly.length) return '';
+    return 'M ' + poly.map(p => Number(p[0]).toFixed(3) + ' ' + Number(p[1]).toFixed(3)).join(' L ') + ' Z';
+  }
+
+  function _houseInsetOutlinePath(outline, halfW) {
+    if (!outline || outline.length < 3) return '';
+    const bb = _housePolyBbox(outline);
+    // Wenn outline achsenparalleles Rechteck ist, exakt um halfW nach innen versetzen
+    if (outline.length === 4) {
+      const x0 = bb[0] + halfW, y0 = bb[1] + halfW;
+      const x1 = bb[0] + bb[2] - halfW, y1 = bb[1] + bb[3] - halfW;
+      if (x1 > x0 && y1 > y0) {
+        return _housePolyToPathD([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+      }
+    }
+    return _housePolyToPathD(outline);
+  }
+
+  function renderHouseSvg() {
+    const svg = document.getElementById('houseSvg2d');
+    if (!svg || !housePlan) return;
+
+    const lvl = _houseGetCurrentLevelObj();
+    if (!lvl) return;
+
+    const fp = housePlan.footprint || { width: 4.67, depth: 11.06 };
+    const wallsCfg = housePlan.walls || { outer: 0.22, inner: 0.10 };
+    const wOuter = Number(wallsCfg.outer) || 0.22;
+    const wInner = Number(wallsCfg.inner) || 0.10;
+
+    const outline = (Array.isArray(lvl.outline) && lvl.outline.length >= 3)
+      ? lvl.outline
+      : [[0, 0], [Number(fp.width) || 4.67, 0], [Number(fp.width) || 4.67, Number(fp.depth) || 11.06], [0, Number(fp.depth) || 11.06]];
+    const ob = _housePolyBbox(outline);
+    const W = ob[2] || Number(fp.width) || 4.67;
+    const D = ob[3] || Number(fp.depth) || 11.06;
+
+    const doors = Array.isArray(lvl.doors) ? lvl.doors : [];
+    const windows = Array.isArray(lvl.windows) ? lvl.windows : [];
+    const stairs = Array.isArray(lvl.stairs) ? lvl.stairs : [];
+    const rooms = Array.isArray(lvl.rooms) ? lvl.rooms : [];
+
+    const entranceDoor = doors.find(d => d.kind === 'entrance');
+    const bottomExtra = entranceDoor ? 0.52 : 0.18;
+    const vbMinX = ob[0] - 0.14;
+    const vbMinY = ob[1] - 0.78;
+    const vbW = W + 0.28;
+    const vbH = D + 0.78 + bottomExtra;
+
+    svg.setAttribute('viewBox', vbMinX.toFixed(2) + ' ' + vbMinY.toFixed(2) + ' ' + vbW.toFixed(2) + ' ' + vbH.toFixed(2));
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.classList.toggle('edit-mode', houseEditMode);
+
+    const roomsById = {};
+    for (let i = 0; i < rooms.length; i++) {
+      roomsById[rooms[i].id] = rooms[i];
+    }
+
+    let parts = [];
+
+    // 0. Kompass oben rechts über dem Plan (Plan-oben = SSW 202,5°)
+    const orient = housePlan.orientation || {};
+    const arrowDir = orient.arrow_at_top || 'SSW';
+    const bearingVal = orient.bearing_deg !== undefined ? Number(orient.bearing_deg).toFixed(1).replace('.', ',') + '°' : '202,5°';
+    const compX = ob[0] + W - 0.22;
+    const compY = ob[1] - 0.15;
+    parts.push(
+      '<g id="houseCompass" transform="translate(' + compX.toFixed(2) + ',' + compY.toFixed(2) + ')">' +
+        '<line class="house-compass-arrow" x1="0" y1="0.02" x2="0" y2="-0.46" stroke-width="0.045" />' +
+        '<polygon class="house-compass-arrow" points="0,-0.55 -0.09,-0.38 0.09,-0.38" />' +
+        '<text class="house-compass-text" x="-0.16" y="-0.32" font-size="0.20" text-anchor="end">' + _houseEscapeHtml(arrowDir) + '</text>' +
+        '<text class="house-compass-text" x="-0.16" y="-0.10" font-size="0.15" text-anchor="end" opacity="0.82">' + _houseEscapeHtml(bearingVal) + '</text>' +
+      '</g>'
+    );
+
+    // 1. Wandlinien & Wandkörper (unter den Raumflächen)
+    let wallParts = ['<g class="house-walls" pointer-events="none">'];
+    // Even-Odd Wandfüllung zwischen outline und allen Raum-Polygonen (bildet 10/15/22/24 cm Wände & Schächte exakt ab)
+    let wallFillD = _housePolyToPathD(outline);
+    for (let i = 0; i < rooms.length; i++) {
+      wallFillD += ' ' + _housePolyToPathD(_houseRoomPolygon(rooms[i]));
+    }
+    wallParts.push('<path class="house-wall-fill" d="' + wallFillD + '" fill-rule="evenodd" />');
+    // Außenkontur-Pfad mit stroke-width = walls.outer
+    wallParts.push(
+      '<path class="house-wall-outline" d="' + _houseInsetOutlinePath(outline, wOuter * 0.5) +
+      '" fill="none" stroke-width="' + wOuter.toFixed(3) + '" stroke-linejoin="miter" />'
+    );
+    // Alle Raumkanten mit stroke-width = walls.inner unter den Raumfarben
+    for (let i = 0; i < rooms.length; i++) {
+      const poly = _houseRoomPolygon(rooms[i]);
+      wallParts.push(
+        '<polygon class="house-wall-inner" points="' + _housePolyToPointsAttr(poly) +
+        '" fill="none" stroke-width="' + wInner.toFixed(3) + '" stroke-linejoin="miter" />'
+      );
+    }
+    // Opake Raum-Grundflächen, damit Innenwand-Striche nicht unter halbtransparenten Raumfarben durchscheinen
+    for (let i = 0; i < rooms.length; i++) {
+      const poly = _houseRoomPolygon(rooms[i]);
+      wallParts.push('<polygon class="house-room-underlay" points="' + _housePolyToPointsAttr(poly) + '" />');
+    }
+    wallParts.push('</g>');
+    parts.push(wallParts.join(''));
+
+    // 2. Raumflächen als <polygon>
+    for (let i = 0; i < rooms.length; i++) {
+      const r = rooms[i];
+      const poly = _houseRoomPolygon(r);
+      const color = r.color || '#6B7A90';
+      const rkind = r.kind || 'room';
+      const isSel = houseSelectedRoom === r.id;
+
+      let fillOp = '0.16';
+      let dashAttr = '';
+      if (rkind === 'outdoor') {
+        fillOp = '0.10';
+        dashAttr = ' stroke-dasharray="0.14 0.08"';
+      } else if (rkind === 'tech') {
+        fillOp = '0.06';
+      }
+
+      parts.push(
+        '<g class="house-room' + (isSel ? ' is-selected' : '') + '" data-room="' +
+          _houseEscapeHtml(r.id) + '" data-kind="' + _houseEscapeHtml(rkind) + '">' +
+          '<polygon class="house-room-poly" points="' + _housePolyToPointsAttr(poly) +
+            '" fill="' + _houseEscapeHtml(color) + '" fill-opacity="' + fillOp +
+            '" stroke="' + _houseEscapeHtml(color) + '" stroke-width="0.03"' + dashAttr + ' />' +
+        '</g>'
+      );
+    }
+
+    // 3. Treppen (polygon + treads + Richtungspfeil + AUF/AB)
+    if (stairs.length) {
+      let stParts = ['<g class="house-stairs" pointer-events="none">'];
+      for (let i = 0; i < stairs.length; i++) {
+        const st = stairs[i];
+        const spoly = Array.isArray(st.polygon) ? st.polygon : [];
+        if (spoly.length < 3) continue;
+        stParts.push(
+          '<polygon class="house-stair-poly" points="' + _housePolyToPointsAttr(spoly) +
+          '" fill="#9fb3cc" fill-opacity="0.06" stroke="#9fb3cc" stroke-width="0.025" />'
+        );
+        const treads = Array.isArray(st.treads) ? st.treads : [];
+        for (let t = 0; t < treads.length; t++) {
+          const seg = treads[t];
+          if (!Array.isArray(seg) || seg.length !== 2) continue;
+          stParts.push(
+            '<line class="house-stair-tread" x1="' + Number(seg[0][0]).toFixed(3) + '" y1="' + Number(seg[0][1]).toFixed(3) +
+            '" x2="' + Number(seg[1][0]).toFixed(3) + '" y2="' + Number(seg[1][1]).toFixed(3) +
+            '" stroke-width="0.025" />'
+          );
+        }
+        // Richtungspfeil vom ersten zum letzten Tritt in Laufrichtung
+        if (treads.length >= 2) {
+          const first = treads[0];
+          const last = treads[treads.length - 1];
+          const sx1 = (Number(first[0][0]) + Number(first[1][0])) * 0.5;
+          const sy1 = (Number(first[0][1]) + Number(first[1][1])) * 0.5;
+          const sx2 = (Number(last[0][0]) + Number(last[1][0])) * 0.5;
+          const sy2 = (Number(last[0][1]) + Number(last[1][1])) * 0.5;
+          const dx = sx2 - sx1, dy = sy2 - sy1;
+          const len = Math.hypot(dx, dy);
+          if (len > 0.05) {
+            const ux = dx / len, uy = dy / len;
+            const nx = -uy, ny = ux;
+            const tipX = sx2, tipY = sy2;
+            const headLen = 0.14, headHalfW = 0.075;
+            const baseX = tipX - ux * headLen, baseY = tipY - uy * headLen;
+            const p1x = baseX + nx * headHalfW, p1y = baseY + ny * headHalfW;
+            const p2x = baseX - nx * headHalfW, p2y = baseY - ny * headHalfW;
+            stParts.push(
+              '<line class="house-stair-arrow" x1="' + sx1.toFixed(3) + '" y1="' + sy1.toFixed(3) +
+              '" x2="' + baseX.toFixed(3) + '" y2="' + baseY.toFixed(3) + '" stroke-width="0.03" />' +
+              '<polygon class="house-stair-arrow" points="' +
+                tipX.toFixed(3) + ',' + tipY.toFixed(3) + ' ' +
+                p1x.toFixed(3) + ',' + p1y.toFixed(3) + ' ' +
+                p2x.toFixed(3) + ',' + p2y.toFixed(3) + '" />'
+            );
+            const dirLabel = st.direction === 'up' ? 'AUF' : (st.direction === 'down' ? 'AB' : '');
+            if (dirLabel) {
+              const mx = (sx1 + sx2) * 0.5;
+              const my = (sy1 + sy2) * 0.5;
+              stParts.push(
+                '<text class="house-stair-label" x="' + mx.toFixed(3) + '" y="' + (my + 0.04).toFixed(3) +
+                '" font-size="0.12" text-anchor="middle">' + dirLabel + '</text>'
+              );
+            }
+          }
+        }
+      }
+      stParts.push('</g>');
+      parts.push(stParts.join(''));
+    }
+
+    // 4. Raum-Labels am Polygon-Flächenschwerpunkt
+    let labelParts = ['<g class="house-room-labels" pointer-events="none">'];
+    for (let i = 0; i < rooms.length; i++) {
+      const r = rooms[i];
+      const poly = _houseRoomPolygon(r);
+      const bb = Array.isArray(r.bbox) && r.bbox.length === 4 ? r.bbox.map(Number) : _housePolyBbox(poly);
+      let c = _housePolyCentroid(poly, bb);
+
+      // Falls Schwerpunkt direkt auf einer Treppe liegt (z.B. OG Flur), leicht in den freien Bereich schieben
+      for (let s = 0; s < stairs.length; s++) {
+        const st = stairs[s];
+        if (st.room === r.id && Array.isArray(st.polygon) && _housePointInPoly(c.x, c.y, st.polygon)) {
+          const sbb = _housePolyBbox(st.polygon);
+          const candRight = { x: (sbb[0] + sbb[2] + bb[0] + bb[2]) * 0.5, y: c.y };
+          if (_housePointInPoly(candRight.x, candRight.y, poly) && !_housePointInPoly(candRight.x, candRight.y, st.polygon)) {
+            c = candRight;
+          }
+        }
+      }
+
+      const planLabel = r.plan_label || r.name || r.id;
+      const areaText = r.area_note ? String(r.area_note) : (r.area !== null && r.area !== undefined ? _houseFormatArea(r.area) : '');
+      const hasArea = Boolean(areaText);
+      const isNarrowVertical = bb[2] < 0.65 && bb[3] > 1.0 && planLabel.length > 6;
+
+      if (isNarrowVertical) {
+        const fs = Math.min(0.16, Math.max(0.11, (bb[3] * 0.72) / Math.max(4, planLabel.length * 0.62)));
+        labelParts.push(
+          '<text class="house-room-label" x="' + c.x.toFixed(3) + '" y="' + c.y.toFixed(3) +
+          '" font-size="' + fs.toFixed(3) + '" text-anchor="middle" dominant-baseline="central" ' +
+          'transform="rotate(-90 ' + c.x.toFixed(3) + ' ' + c.y.toFixed(3) + ')">' +
+          _houseEscapeHtml(planLabel) + '</text>'
+        );
+      } else {
+        const maxWidth = Math.max(0.45, bb[2] - 0.14);
+        const baseFs = 0.24;
+        const estW = planLabel.length * baseFs * 0.62;
+        const lblFs = estW > maxWidth ? Math.max(0.11, baseFs * (maxWidth / estW)) : baseFs;
+        const areaFs = Math.min(0.16, lblFs * 0.72);
+        const lblY = hasArea ? c.y - 0.04 : c.y + lblFs * 0.35;
+
+        labelParts.push(
+          '<text class="house-room-label" x="' + c.x.toFixed(3) + '" y="' + lblY.toFixed(3) +
+          '" font-size="' + lblFs.toFixed(3) + '" text-anchor="middle">' + _houseEscapeHtml(planLabel) + '</text>'
+        );
+        if (hasArea) {
+          const estAreaW = areaText.length * areaFs * 0.58;
+          const fitAreaFs = estAreaW > maxWidth ? Math.max(0.095, areaFs * (maxWidth / estAreaW)) : areaFs;
+          labelParts.push(
+            '<text class="house-room-area" x="' + c.x.toFixed(3) + '" y="' + (c.y + Math.max(0.18, lblFs * 0.85)).toFixed(3) +
+            '" font-size="' + fitAreaFs.toFixed(3) + '" text-anchor="middle">' + _houseEscapeHtml(areaText) + '</text>'
+          );
+        }
+      }
+    }
+    labelParts.push('</g>');
+    parts.push(labelParts.join(''));
+
+    // 5. Türen (Wand-Lücke + Türblatt + Viertelkreis-Schwenkbogen)
+    if (doors.length) {
+      let doorParts = ['<g class="house-doors" pointer-events="none">'];
+      for (let i = 0; i < doors.length; i++) {
+        const d = doors[i];
+        if (!Array.isArray(d.a) || !Array.isArray(d.b)) continue;
+        const ax = Number(d.a[0]), ay = Number(d.a[1]);
+        const bx = Number(d.b[0]), by = Number(d.b[1]);
+        const dx = bx - ax, dy = by - ay;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 0.05) continue;
+        const width = Number(d.width) || segLen;
+        const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+
+        const isHeavy = d.kind === 'entrance' || d.kind === 'terrace';
+        const gapWidth = (isHeavy || (Array.isArray(d.rooms) && d.rooms.includes('outside')))
+          ? (wOuter + 0.08)
+          : (Math.max(wInner, 0.24) + 0.04);
+
+        // Normale in Zielraum (swing === 'out' -> rooms[1], sonst rooms[0])
+        const n1x = -dy / segLen, n1y = dx / segLen;
+        const n2x = dy / segLen, n2y = -dx / segLen;
+        const dRooms = Array.isArray(d.rooms) ? d.rooms : [];
+        const targetRoomId = d.swing === 'out' ? dRooms[1] : dRooms[0];
+        let nx = n1x, ny = n1y;
+        const probe = 0.30;
+
+        if (targetRoomId === 'outside') {
+          const in1 = _housePointInPoly(mx + n1x * probe, my + n1y * probe, outline);
+          const in2 = _housePointInPoly(mx + n2x * probe, my + n2y * probe, outline);
+          if (in1 && !in2) { nx = n2x; ny = n2y; }
+        } else if (targetRoomId && roomsById[targetRoomId]) {
+          const tPoly = _houseRoomPolygon(roomsById[targetRoomId]);
+          const in1 = _housePointInPoly(mx + n1x * probe, my + n1y * probe, tPoly);
+          const in2 = _housePointInPoly(mx + n2x * probe, my + n2y * probe, tPoly);
+          if (!in1 && in2) {
+            nx = n2x; ny = n2y;
+          } else if (!in1 && !in2) {
+            const tc = _housePolyCentroid(tPoly, roomsById[targetRoomId].bbox);
+            const dot1 = (tc.x - mx) * n1x + (tc.y - my) * n1y;
+            if (dot1 < 0) { nx = n2x; ny = n2y; }
+          }
+        }
+
+        const isHingeB = d.hinge === 'b';
+        const hx = isHingeB ? bx : ax;
+        const hy = isHingeB ? by : ay;
+        const px = isHingeB ? ax : bx;
+        const py = isHingeB ? ay : by;
+        const tx = hx + nx * width;
+        const ty = hy + ny * width;
+
+        // Sweep-Flag im SVG-Koordinatensystem (y nach unten) für den 90°-Viertelkreis
+        const cross = (tx - hx) * (py - hy) - (ty - hy) * (px - hx);
+        const sweepFlag = cross > 0 ? 1 : 0;
+        const leafSW = isHeavy ? '0.04' : '0.03';
+        const arcSW = isHeavy ? '0.04' : '0.025';
+
+        doorParts.push(
+          '<g class="house-door" data-door="' + _houseEscapeHtml(d.id || '') + '" data-kind="' + _houseEscapeHtml(d.kind || 'interior') + '">' +
+            '<line class="house-door-gap" x1="' + ax.toFixed(3) + '" y1="' + ay.toFixed(3) +
+              '" x2="' + bx.toFixed(3) + '" y2="' + by.toFixed(3) +
+              '" stroke-width="' + gapWidth.toFixed(3) + '" stroke-linecap="butt" />' +
+            '<line class="house-door-leaf" x1="' + hx.toFixed(3) + '" y1="' + hy.toFixed(3) +
+              '" x2="' + tx.toFixed(3) + '" y2="' + ty.toFixed(3) +
+              '" stroke-width="' + leafSW + '" stroke-linecap="round" />' +
+            '<path class="house-door-arc" d="M ' + tx.toFixed(3) + ' ' + ty.toFixed(3) +
+              ' A ' + width.toFixed(3) + ' ' + width.toFixed(3) + ' 0 0 ' + sweepFlag + ' ' +
+              px.toFixed(3) + ' ' + py.toFixed(3) +
+              '" fill="none" stroke-width="' + arcSW + '" stroke-dasharray="0.06 0.04" />' +
+          '</g>'
+        );
+
+        if (d.kind === 'entrance') {
+          const ex = mx;
+          const ey = ob[1] + D;
+          doorParts.push(
+            '<g class="house-entrance">' +
+              '<polygon points="' + ex.toFixed(3) + ',' + (ey + 0.04).toFixed(3) + ' ' +
+                (ex - 0.10).toFixed(3) + ',' + (ey + 0.18).toFixed(3) + ' ' +
+                (ex + 0.10).toFixed(3) + ',' + (ey + 0.18).toFixed(3) + '" fill="var(--c-gold, #edb378)" />' +
+              '<text class="house-entrance-label" x="' + ex.toFixed(3) + '" y="' + (ey + 0.39).toFixed(3) +
+                '" font-size="0.17" text-anchor="middle">▸ EINGANG</text>' +
+            '</g>'
+          );
+        }
+      }
+      doorParts.push('</g>');
+      parts.push(doorParts.join(''));
+    }
+
+    // 6. Fenster (Wand-Lücke + zwei parallele cyanfarbene Linien im Abstand 0.05 m + Endkappen)
+    if (windows.length) {
+      let winParts = ['<g class="house-windows" pointer-events="none">'];
+      const halfSep = 0.025; // Gesamtabstand 0.05 m
+      for (let i = 0; i < windows.length; i++) {
+        const w = windows[i];
+        if (!Array.isArray(w.a) || !Array.isArray(w.b)) continue;
+        const ax = Number(w.a[0]), ay = Number(w.a[1]);
+        const bx = Number(w.b[0]), by = Number(w.b[1]);
+        const dx = bx - ax, dy = by - ay;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.05) continue;
+        const nx = (-dy / len) * halfSep;
+        const ny = (dx / len) * halfSep;
+        const gapSW = (wOuter + 0.08).toFixed(3);
+
+        winParts.push(
+          '<g class="house-window" data-window="' + _houseEscapeHtml(w.id || '') + '">' +
+            '<line class="house-window-gap" x1="' + ax.toFixed(3) + '" y1="' + ay.toFixed(3) +
+              '" x2="' + bx.toFixed(3) + '" y2="' + by.toFixed(3) +
+              '" stroke-width="' + gapSW + '" stroke-linecap="butt" />' +
+            '<line class="house-window-glass" x1="' + (ax + nx).toFixed(3) + '" y1="' + (ay + ny).toFixed(3) +
+              '" x2="' + (bx + nx).toFixed(3) + '" y2="' + (by + ny).toFixed(3) + '" stroke-width="0.02" />' +
+            '<line class="house-window-glass" x1="' + (ax - nx).toFixed(3) + '" y1="' + (ay - ny).toFixed(3) +
+              '" x2="' + (bx - nx).toFixed(3) + '" y2="' + (by - ny).toFixed(3) + '" stroke-width="0.02" />' +
+            '<line class="house-window-glass" x1="' + (ax - nx).toFixed(3) + '" y1="' + (ay - ny).toFixed(3) +
+              '" x2="' + (ax + nx).toFixed(3) + '" y2="' + (ay + ny).toFixed(3) + '" stroke-width="0.02" />' +
+            '<line class="house-window-glass" x1="' + (bx - nx).toFixed(3) + '" y1="' + (by - ny).toFixed(3) +
+              '" x2="' + (bx + nx).toFixed(3) + '" y2="' + (by + ny).toFixed(3) + '" stroke-width="0.02" />' +
+          '</g>'
+        );
+      }
+      winParts.push('</g>');
+      parts.push(winParts.join(''));
+    }
+
+    // 7. Geräte-Marker dieser Ebene (inkl. Leuchten-Indikator .house-lamp für kind === 'light')
+    const levelDevs = houseDevices.filter(d => d.level === lvl.id && d.x !== null && d.y !== null);
+    for (let i = 0; i < levelDevs.length; i++) {
+      const d = levelDevs[i];
+      const cls = 'house-marker' + (d.active ? ' is-active' : '') + (houseSelectedDevice === d.id ? ' is-selected' : '');
+      const shortName = _houseShortLabel(d.name || d.id, 14);
+      let lampSvg = '';
+      if (d.kind === 'light') {
+        lampSvg =
+          '<g class="house-lamp' + (d.active ? ' is-on' : '') + '" pointer-events="none">' +
+            '<circle cx="0" cy="-0.18" r="0.035" />' +
+            '<line x1="-0.06" y1="-0.20" x2="-0.11" y2="-0.23" stroke-width="0.02" stroke-linecap="round" />' +
+            '<line x1="0.06" y1="-0.20" x2="0.11" y2="-0.23" stroke-width="0.02" stroke-linecap="round" />' +
+          '</g>';
+      }
+      parts.push(
+        '<g class="' + cls + '" data-device="' + _houseEscapeHtml(d.id) + '" data-kind="' + _houseEscapeHtml(d.kind || 'default') +
+          '" transform="translate(' + Number(d.x).toFixed(2) + ',' + Number(d.y).toFixed(2) + ')">' +
+          '<circle class="house-marker-sel-ring" cx="0" cy="0" r="0.225" fill="none" />' +
+          '<circle class="house-marker-circle" cx="0" cy="0" r="0.175" />' +
+          lampSvg +
+          '<text class="house-marker-icon" x="0" y="0" font-size="0.20" text-anchor="middle" dominant-baseline="central" pointer-events="none">' +
+            _houseEscapeHtml(d.icon || '⚙️') + '</text>' +
+          '<text class="house-marker-handle" x="0.16" y="-0.15" font-size="0.13" text-anchor="middle" dominant-baseline="central" pointer-events="none">✥</text>' +
+          '<text class="house-marker-label" x="0" y="0.31" font-size="0.13" text-anchor="middle" pointer-events="none">' +
+            _houseEscapeHtml(shortName) + '</text>' +
+        '</g>'
+      );
+    }
+
+    svg.innerHTML = parts.join('');
+  }
+
+  function _houseBuildAssignSelectOptions(selectedRoom, placeholderText) {
+    let html = '<option value="">' + _houseEscapeHtml(placeholderText) + '</option>';
+    if (!housePlan || !Array.isArray(housePlan.levels)) return html;
+    for (let i = 0; i < housePlan.levels.length; i++) {
+      const lvl = housePlan.levels[i];
+      const assignableRooms = (lvl.rooms || []).filter(r => r.assignable);
+      if (!assignableRooms.length) continue;
+      html += '<optgroup label="' + _houseEscapeHtml((lvl.short || lvl.id.toUpperCase()) + ' · ' + (lvl.name || lvl.id)) + '">';
+      for (let j = 0; j < assignableRooms.length; j++) {
+        const r = assignableRooms[j];
+        const selAttr = selectedRoom === r.id ? ' selected' : '';
+        html += '<option value="' + _houseEscapeHtml(r.id) + '"' + selAttr + '>' + _houseEscapeHtml(r.name) + '</option>';
+      }
+      html += '</optgroup>';
+    }
+    return html;
+  }
+
+  function _houseRenderDeviceRow(dev, isUnassigned) {
+    const roomObj = dev.room ? _houseGetRoomById(dev.room) : null;
+    const roomLabel = roomObj ? roomObj.name : '';
+    const isSel = houseSelectedDevice === dev.id;
+
+    let chipsHtml = '';
+    const vals = Array.isArray(dev.values) ? dev.values : [];
+    for (let i = 0; i < vals.length; i++) {
+      const v = vals[i];
+      const txt = [v.label, v.value, v.unit].filter(Boolean).join(' ');
+      chipsHtml += '<span class="house-chip' + (v.active ? ' is-active' : '') + '">' + _houseEscapeHtml(txt) + '</span>';
+    }
+    // Batterie-Chip ergänzen, falls battery != null und noch kein BATTERIE-Chip vorhanden
+    if (dev.battery !== null && dev.battery !== undefined && !vals.some(v => v.label === 'BATTERIE')) {
+      chipsHtml += '<span class="house-chip">BATTERIE ' + _houseEscapeHtml(dev.battery) + ' %</span>';
+    }
+
+    const selectPlaceholder = isUnassigned ? 'Raum wählen…' : '— kein Raum —';
+    const optionsHtml = _houseBuildAssignSelectOptions(dev.room || '', selectPlaceholder);
+
+    return (
+      '<div class="house-device-row' + (isSel ? ' is-selected' : '') + '" data-device="' + _houseEscapeHtml(dev.id) +
+        '" data-kind="' + _houseEscapeHtml(dev.kind || 'default') + '">' +
+        '<div class="house-row-head">' +
+          '<span class="house-row-icon">' + _houseEscapeHtml(dev.icon || '⚙️') + '</span>' +
+          '<span class="house-row-name" title="' + _houseEscapeHtml(dev.name || dev.id) + '">' + _houseEscapeHtml(dev.name || dev.id) + '</span>' +
+          '<span class="house-row-state">' + _houseEscapeHtml(dev.state_text || '') + '</span>' +
+        '</div>' +
+        (chipsHtml ? '<div class="house-row-chips">' + chipsHtml + '</div>' : '') +
+        '<div class="house-row-controls">' +
+          (roomLabel ? '<span class="house-row-room">' + _houseEscapeHtml(roomLabel) + '</span>' : '') +
+          '<select class="house-assign-select lcars-select" data-device="' + _houseEscapeHtml(dev.id) + '" aria-label="Raum für ' + _houseEscapeHtml(dev.name || dev.id) + '">' +
+            optionsHtml +
+          '</select>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderHouseList() {
+    const devListEl = document.getElementById('houseDeviceList');
+    const unListEl = document.getElementById('houseUnassignedList');
+    const unCountEl = document.getElementById('houseUnassignedCount');
+    if (!devListEl || !unListEl) return;
+
+    const searchEl = document.getElementById('houseDeviceSearch');
+    const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+
+    const matchesSearch = function (dev) {
+      if (!query) return true;
+      const hay = ((dev.name || '') + ' ' + (dev.id || '')).toLowerCase();
+      return hay.includes(query);
+    };
+
+    const assignedOnLevel = houseDevices.filter(d => d.has_room && d.level === houseLevel && matchesSearch(d));
+    const allUnassigned = houseDevices.filter(d => !d.has_room);
+    const filteredUnassigned = allUnassigned.filter(matchesSearch);
+
+    if (unCountEl) {
+      const cnt = typeof houseCounts.unassigned === 'number' ? houseCounts.unassigned : allUnassigned.length;
+      unCountEl.textContent = String(cnt);
+    }
+
+    if (assignedOnLevel.length) {
+      devListEl.innerHTML = assignedOnLevel.map(d => _houseRenderDeviceRow(d, false)).join('');
+    } else {
+      devListEl.innerHTML = '<div class="house-empty">' +
+        (query ? 'Keine Treffer auf dieser Ebene.' : 'Keine Geräte auf dieser Ebene zugewiesen.') +
+      '</div>';
+    }
+
+    if (filteredUnassigned.length) {
+      unListEl.innerHTML = filteredUnassigned.map(d => _houseRenderDeviceRow(d, true)).join('');
+    } else if (!allUnassigned.length) {
+      unListEl.innerHTML = '<div class="house-empty">Alle Geräte sind zugeordnet.</div>';
+    } else {
+      unListEl.innerHTML = '<div class="house-empty">Keine Treffer bei nicht zugewiesenen Geräten.</div>';
+    }
+  }
+
+  async function handleHouseAssign(deviceId, room) {
+    if (!deviceId) return;
+    const roomPayload = room ? room : null;
+    try {
+      const resp = await fetch('/api/house/assign', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: deviceId, room: roomPayload })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        _houseSetStatus(data.error || ('ZUORDNUNG FEHLER (' + resp.status + ')'));
+        await loadHouseData(true);
+        return;
+      }
+      await loadHouseData(true);
+    } catch (err) {
+      console.warn('handleHouseAssign error:', err);
+      _houseSetStatus('ZUORDNUNG FEHLER');
+      await loadHouseData(true);
+    }
+  }
+
+  function _houseClientToSvgMeters(svg, clientX, clientY) {
+    try {
+      const ctm = svg.getScreenCTM();
+      if (ctm && typeof svg.createSVGPoint === 'function') {
+        const pt = svg.createSVGPoint();
+        pt.x = clientX;
+        pt.y = clientY;
+        const local = pt.matrixTransform(ctm.inverse());
+        if (!Number.isNaN(local.x) && !Number.isNaN(local.y)) {
+          return { x: local.x, y: local.y };
+        }
+      }
+    } catch (_) {}
+    const rect = svg.getBoundingClientRect();
+    const vb = (svg.getAttribute('viewBox') || '0 -0.75 4.67 10.85').split(/\s+/).map(Number);
+    const vx = vb[0] || 0, vy = vb[1] || -0.75, vw = vb[2] || 4.67, vh = vb[3] || 10.85;
+    const rx = rect.width ? (clientX - rect.left) / rect.width : 0;
+    const ry = rect.height ? (clientY - rect.top) / rect.height : 0;
+    return { x: vx + rx * vw, y: vy + ry * vh };
+  }
+
+  function _houseSnap005(val) {
+    return Math.round(val * 20) / 20;
+  }
+
+  function _houseFindRoomAtPoint(levelObj, mx, my) {
+    if (!levelObj || !Array.isArray(levelObj.rooms)) return null;
+    let best = null;
+    let bestArea = Infinity;
+    for (let i = 0; i < levelObj.rooms.length; i++) {
+      const r = levelObj.rooms[i];
+      if (!r.assignable) continue;
+      const poly = _houseRoomPolygon(r);
+      if (_housePointInPoly(mx, my, poly)) {
+        const pArea = _housePolyArea(poly);
+        if (pArea <= bestArea) {
+          bestArea = pArea;
+          best = r;
+        }
+      }
+    }
+    return best;
+  }
+
+  function _houseClampToRoom(roomObj, mx, my) {
+    if (!roomObj) {
+      return { x: _houseSnap005(mx), y: _houseSnap005(my) };
+    }
+    const poly = _houseRoomPolygon(roomObj);
+    const bb = Array.isArray(roomObj.bbox) && roomObj.bbox.length === 4
+      ? roomObj.bbox.map(Number)
+      : _housePolyBbox(poly);
+    const cx = Math.max(bb[0], Math.min(bb[0] + bb[2], mx));
+    const cy = Math.max(bb[1], Math.min(bb[1] + bb[3], my));
+    let fx = _houseSnap005(cx);
+    let fy = _houseSnap005(cy);
+    if (!_housePointInPoly(fx, fy, poly)) {
+      const pulled = _housePullIntoPoly(fx, fy, poly, bb, 0.10);
+      fx = _houseSnap005(pulled.x);
+      fy = _houseSnap005(pulled.y);
+      if (!_housePointInPoly(fx, fy, poly)) {
+        const cen = _housePolyCentroid(poly, bb);
+        for (let step = 1; step <= 20; step++) {
+          const t = 1 - step / 20;
+          const candX = _houseSnap005(cen.x + (pulled.x - cen.x) * t);
+          const candY = _houseSnap005(cen.y + (pulled.y - cen.y) * t);
+          if (_housePointInPoly(candX, candY, poly)) {
+            fx = candX;
+            fy = candY;
+            break;
+          }
+        }
+      }
+    }
+    return { x: fx, y: fy };
+  }
+
+  function _houseSelectDevice(deviceId, scrollIntoView) {
+    houseSelectedDevice = deviceId;
+    const dev = houseDevices.find(d => d.id === deviceId);
+    if (dev && dev.room) {
+      houseSelectedRoom = dev.room;
+    }
+    renderHouseSvg();
+    renderHouseRoomInfo();
+
+    document.querySelectorAll('#section-house .house-device-row').forEach(row => {
+      row.classList.toggle('is-selected', row.dataset.device === deviceId);
+    });
+
+    if (scrollIntoView) {
+      const row = document.querySelector('#section-house .house-device-row[data-device="' + CSS.escape(deviceId) + '"]');
+      if (row && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }
+
+  function _houseOnSvgPointerDown(evt) {
+    const svg = document.getElementById('houseSvg2d');
+    if (!svg) return;
+
+    const markerEl = evt.target.closest('.house-marker');
+    if (markerEl) {
+      const deviceId = markerEl.dataset.device;
+      if (!deviceId) return;
+
+      if (!houseEditMode) {
+        _houseSelectDevice(deviceId, true);
+        return;
+      }
+
+      evt.preventDefault();
+      const dev = houseDevices.find(d => d.id === deviceId);
+      if (!dev) return;
+
+      const startPt = _houseClientToSvgMeters(svg, evt.clientX, evt.clientY);
+      const origX = Number(dev.x) || startPt.x;
+      const origY = Number(dev.y) || startPt.y;
+      const offsetX = origX - startPt.x;
+      const offsetY = origY - startPt.y;
+
+      markerEl.classList.add('is-dragging');
+      houseDragging = {
+        deviceId: deviceId,
+        markerEl: markerEl,
+        origX: origX,
+        origY: origY,
+        curX: origX,
+        curY: origY,
+        moved: false
+      };
+
+      const onMove = function (moveEvt) {
+        if (!houseDragging) return;
+        const pt = _houseClientToSvgMeters(svg, moveEvt.clientX, moveEvt.clientY);
+        const nx = pt.x + offsetX;
+        const ny = pt.y + offsetY;
+        const dist = Math.hypot(nx - houseDragging.origX, ny - houseDragging.origY);
+        if (dist >= 0.05) {
+          houseDragging.moved = true;
+        }
+        houseDragging.curX = nx;
+        houseDragging.curY = ny;
+        markerEl.setAttribute('transform', 'translate(' + nx.toFixed(2) + ',' + ny.toFixed(2) + ')');
+      };
+
+      const cleanup = function () {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        markerEl.classList.remove('is-dragging');
+      };
+
+      const onCancel = function () {
+        cleanup();
+        houseDragging = null;
+        renderHouseSvg();
+      };
+
+      const onUp = async function () {
+        const drag = houseDragging;
+        cleanup();
+        houseDragging = null;
+        if (!drag) return;
+
+        if (!drag.moved) {
+          _houseSelectDevice(drag.deviceId, true);
+          return;
+        }
+
+        const snappedX = _houseSnap005(drag.curX);
+        const snappedY = _houseSnap005(drag.curY);
+        const levelObj = _houseGetCurrentLevelObj();
+        const foundRoom = _houseFindRoomAtPoint(levelObj, snappedX, snappedY);
+        const currentRoomObj = _houseGetRoomById(dev.room);
+        const targetRoomObj = foundRoom || currentRoomObj;
+        const targetRoomId = targetRoomObj ? targetRoomObj.id : dev.room;
+        const clamped = _houseClampToRoom(targetRoomObj, snappedX, snappedY);
+
+        try {
+          if (targetRoomId && targetRoomId !== dev.room) {
+            const assignResp = await fetch('/api/house/assign', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ device_id: drag.deviceId, room: targetRoomId })
+            });
+            if (!assignResp.ok) {
+              const errData = await assignResp.json().catch(() => ({}));
+              _houseSetStatus(errData.error || 'RAUMWECHSEL FEHLER');
+              await loadHouseData(true);
+              return;
+            }
+          }
+
+          const posResp = await fetch('/api/house/position', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: drag.deviceId, x: clamped.x, y: clamped.y })
+          });
+          if (!posResp.ok) {
+            const errData = await posResp.json().catch(() => ({}));
+            _houseSetStatus(errData.error || 'POSITION FEHLER');
+          }
+        } catch (err) {
+          console.warn('house drag save error:', err);
+          _houseSetStatus('SPEICHERFEHLER');
+        }
+        await loadHouseData(true);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+      return;
+    }
+
+    const roomEl = evt.target.closest('.house-room');
+    if (roomEl) {
+      const roomId = roomEl.dataset.room;
+      if (!roomId) return;
+      houseSelectedRoom = roomId;
+      renderHouseSvg();
+      renderHouseRoomInfo();
+    }
+  }
+
+  // =========================================================================
+  // HAUS // 3D-ANSICHT (THREE.JS + ORBITCONTROLS + GLTF)
+  // =========================================================================
+  function _house3dKindColor(kind) {
+    switch (kind) {
+      case 'climate': return 0xeb9432;
+      case 'light':
+      case 'switch': return 0xf2c14e;
+      case 'sensor': return 0x4dd0e1;
+      case 'binary_sensor': return 0x9b7ede;
+      case 'media_player': return 0xe86fa0;
+      case 'vacuum': return 0x7bd389;
+      case 'solar': return 0xffb300;
+      default: return 0x9fb3cc;
+    }
+  }
+
+  function _house3dMakeLabelSprite(THREE, text, widthPx, heightPx, fontSpec, scaleX, scaleY) {
+    const canvas = document.createElement('canvas');
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, widthPx, heightPx);
+      ctx.font = fontSpec;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(4, Math.round(heightPx * 0.1));
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.92)';
+      const labelStr = String(text || '').trim();
+      ctx.strokeText(labelStr, widthPx / 2, heightPx / 2, widthPx - 12);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(labelStr, widthPx / 2, heightPx / 2, widthPx - 12);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(scaleX, scaleY, 1);
+    return sprite;
+  }
+
+  function _house3dHideTip() {
+    const tip = house3d.tipEl || document.getElementById('house3dTip');
+    if (tip) {
+      tip.style.display = 'none';
+    }
+    house3d.hovered = null;
+  }
+
+  function _house3dShowTip(dev, clientX, clientY) {
+    const tip = house3d.tipEl || document.getElementById('house3dTip');
+    const pane = document.getElementById('houseMapPane');
+    if (!tip || !pane || !dev) return;
+    house3d.tipEl = tip;
+
+    tip.textContent = '';
+
+    const titleEl = document.createElement('strong');
+    titleEl.textContent = (dev.icon ? dev.icon + ' ' : '') + (dev.name || dev.id);
+    tip.appendChild(titleEl);
+
+    if (dev.state_text) {
+      const stateEl = document.createElement('div');
+      stateEl.textContent = String(dev.state_text);
+      tip.appendChild(stateEl);
+    }
+
+    const vals = Array.isArray(dev.values) ? dev.values : [];
+    const hasBatChip = vals.some(v => v && v.label === 'BATTERIE');
+    if (vals.length || (dev.battery !== null && dev.battery !== undefined && !hasBatChip)) {
+      const chipsWrap = document.createElement('div');
+      for (let i = 0; i < vals.length; i++) {
+        const v = vals[i];
+        if (!v) continue;
+        const chip = document.createElement('span');
+        chip.className = 'house-chip' + (v.active ? ' is-active' : '');
+        chip.textContent = [v.label, v.value, v.unit].filter(Boolean).join(' ');
+        chipsWrap.appendChild(chip);
+      }
+      if (dev.battery !== null && dev.battery !== undefined && !hasBatChip) {
+        const batChip = document.createElement('span');
+        batChip.className = 'house-chip';
+        batChip.textContent = 'BATTERIE ' + String(dev.battery) + ' %';
+        chipsWrap.appendChild(batChip);
+      }
+      tip.appendChild(chipsWrap);
+    }
+
+    tip.style.display = 'block';
+    const paneRect = pane.getBoundingClientRect();
+    const relX = clientX - paneRect.left + 14;
+    const relY = clientY - paneRect.top + 14;
+    const maxX = Math.max(8, pane.clientWidth - tip.offsetWidth - 8);
+    const maxY = Math.max(8, pane.clientHeight - tip.offsetHeight - 8);
+    const clampedX = Math.max(8, Math.min(maxX, relX));
+    const clampedY = Math.max(8, Math.min(maxY, relY));
+    tip.style.left = Math.round(clampedX) + 'px';
+    tip.style.top = Math.round(clampedY) + 'px';
+  }
+
+  function _houseRenderDeviceInfo(dev) {
+    const box = document.getElementById('houseRoomInfo');
+    if (!box || !dev) return;
+
+    const roomObj = dev.room ? _houseGetRoomById(dev.room) : null;
+    const roomLabel = roomObj ? roomObj.name : 'Nicht zugewiesen';
+    const vals = Array.isArray(dev.values) ? dev.values : [];
+    const hasBatChip = vals.some(v => v && v.label === 'BATTERIE');
+
+    box.textContent = '';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'house-room-info-title';
+    titleEl.textContent = (dev.icon ? dev.icon + ' ' : '') + (dev.name || dev.id);
+    box.appendChild(titleEl);
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'house-room-info-meta';
+
+    const roomSpan = document.createElement('span');
+    roomSpan.textContent = 'Raum: ';
+    const roomStrong = document.createElement('strong');
+    roomStrong.textContent = roomLabel;
+    roomSpan.appendChild(roomStrong);
+    metaEl.appendChild(roomSpan);
+
+    if (dev.state_text) {
+      const stSpan = document.createElement('span');
+      stSpan.textContent = 'Status: ';
+      const stStrong = document.createElement('strong');
+      stStrong.textContent = String(dev.state_text);
+      stSpan.appendChild(stStrong);
+      metaEl.appendChild(stSpan);
+    }
+    box.appendChild(metaEl);
+
+    if (vals.length || (dev.battery !== null && dev.battery !== undefined && !hasBatChip)) {
+      const chipsDiv = document.createElement('div');
+      chipsDiv.className = 'house-row-chips';
+      chipsDiv.style.marginTop = '0.35rem';
+      for (let i = 0; i < vals.length; i++) {
+        const v = vals[i];
+        if (!v) continue;
+        const chip = document.createElement('span');
+        chip.className = 'house-chip' + (v.active ? ' is-active' : '');
+        chip.textContent = [v.label, v.value, v.unit].filter(Boolean).join(' ');
+        chipsDiv.appendChild(chip);
+      }
+      if (dev.battery !== null && dev.battery !== undefined && !hasBatChip) {
+        const batChip = document.createElement('span');
+        batChip.className = 'house-chip';
+        batChip.textContent = 'BATTERIE ' + String(dev.battery) + ' %';
+        chipsDiv.appendChild(batChip);
+      }
+      box.appendChild(chipsDiv);
+    }
+  }
+
+  function _house3dResize() {
+    const container = document.getElementById('houseView3d');
+    if (!container || !house3d.renderer || !house3d.camera) return false;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w <= 0 || h <= 0) return false;
+    house3d.renderer.setSize(w, h);
+    house3d.camera.aspect = w / h;
+    house3d.camera.updateProjectionMatrix();
+    return true;
+  }
+
+  function _house3dRevertUnavailable() {
+    const view3d = document.getElementById('houseView3d');
+    const svg2d = document.getElementById('houseSvg2d');
+    const btn3d = document.getElementById('houseBtn3d');
+    const btn2d = document.getElementById('houseBtn2d');
+    houseView = '2d';
+    stopHouse3DRender();
+    _house3dHideTip();
+    if (view3d) view3d.style.display = 'none';
+    if (svg2d) svg2d.style.display = 'block';
+    if (btn3d) btn3d.classList.remove('active-range');
+    if (btn2d) btn2d.classList.add('active-range');
+    _houseSetStatus('3D NICHT VERFÜGBAR');
+  }
+
+  function _house3dPickDevice(clientX, clientY) {
+    const pickRoot = house3d.markerRoot || house3d.root;
+    if (!house3d.renderer || !house3d.camera || !pickRoot || !house3d.raycaster || !house3d.pointerNdc) {
+      return null;
+    }
+    const rect = house3d.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    house3d.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    house3d.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    house3d.raycaster.setFromCamera(house3d.pointerNdc, house3d.camera);
+    const hits = house3d.raycaster.intersectObjects(pickRoot.children, true);
+    for (let i = 0; i < hits.length; i++) {
+      let obj = hits[i].object;
+      while (obj) {
+        if (obj.userData && obj.userData.deviceId) {
+          return { deviceId: obj.userData.deviceId, object: obj };
+        }
+        obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  function _house3dBindPointer() {
+    if (house3d.pointerBound || !house3d.renderer || !house3d.renderer.domElement) return;
+    house3d.pointerBound = true;
+    const dom = house3d.renderer.domElement;
+    let downX = 0;
+    let downY = 0;
+
+    dom.addEventListener('pointerdown', function (evt) {
+      downX = evt.clientX;
+      downY = evt.clientY;
+    });
+
+    dom.addEventListener('pointermove', function (evt) {
+      if (houseView !== '3d' || currentCategory !== 'house') return;
+      const hit = _house3dPickDevice(evt.clientX, evt.clientY);
+      if (hit) {
+        const dev = houseDevices.find(d => d.id === hit.deviceId);
+        if (dev) {
+          house3d.hovered = hit.deviceId;
+          dom.style.cursor = 'pointer';
+          _house3dShowTip(dev, evt.clientX, evt.clientY);
+          return;
+        }
+      }
+      dom.style.cursor = 'grab';
+      _house3dHideTip();
+    });
+
+    dom.addEventListener('pointerleave', function () {
+      dom.style.cursor = 'default';
+      _house3dHideTip();
+    });
+
+    dom.addEventListener('click', function (evt) {
+      if (houseView !== '3d' || currentCategory !== 'house') return;
+      if (Math.hypot(evt.clientX - downX, evt.clientY - downY) > 6) return;
+      const hit = _house3dPickDevice(evt.clientX, evt.clientY);
+      if (!hit) return;
+      const dev = houseDevices.find(d => d.id === hit.deviceId);
+      if (!dev) return;
+
+      houseSelectedDevice = dev.id;
+      house3d.selectedMesh = hit.object;
+      if (dev.room) {
+        houseSelectedRoom = dev.room;
+      }
+      renderHouseList();
+      _houseRenderDeviceInfo(dev);
+
+      const selector = '#section-house .house-device-row[data-device="' +
+        (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(dev.id) : dev.id) + '"]';
+      const row = document.querySelector(selector);
+      if (row && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  async function loadHouseThree() {
+    if (house3d.three && house3d.OrbitControls && house3d.GLTFLoader) return true;
+    try {
+      const mod = await import('three');
+      const oc = await import('three/addons/controls/OrbitControls.js');
+      const gl = await import('three/addons/loaders/GLTFLoader.js');
+      house3d.three = mod;
+      house3d.OrbitControls = oc.OrbitControls || oc.default || oc;
+      house3d.GLTFLoader = gl.GLTFLoader || gl.default || gl;
+      return Boolean(house3d.three && house3d.OrbitControls && house3d.GLTFLoader);
+    } catch (err) {
+      console.warn('loadHouseThree error:', err);
+      return false;
+    }
+  }
+
+  async function _house3dLoadGLB() {
+    if (house3d.glbRoot) return house3d.glbRoot;
+    if (!house3d.GLTFLoader) return null;
+    if (house3d.glbLoading) return house3d.glbLoading;
+
+    const loader = new house3d.GLTFLoader();
+    house3d.glbLoading = loader.loadAsync('/static/models/house.glb')
+      .then(function (gltf) {
+        house3d.glbRoot = gltf && gltf.scene ? gltf.scene : null;
+        house3d.glbLoading = null;
+        if (!house3d.glbRoot) {
+          _houseSetStatus('3D-MODELL FEHLT');
+        }
+        return house3d.glbRoot;
+      })
+      .catch(function (err) {
+        console.warn('_house3dLoadGLB error:', err);
+        house3d.glbLoading = null;
+        _houseSetStatus('3D-MODELL FEHLT');
+        return null;
+      });
+    return house3d.glbLoading;
+  }
+
+  function _house3dApplyLevelVisibility(glb, levelId) {
+    if (!glb) return;
+    const prefix = String(levelId || houseLevel || 'eg').toUpperCase() + '_';
+    glb.visible = true;
+    glb.traverse(function (o) {
+      if (o === glb) {
+        o.visible = true;
+        return;
+      }
+      if (o.name && /^(EG|OG|DG)_/.test(o.name)) {
+        o.visible = o.name.indexOf(prefix) === 0;
+      } else if (o.isMesh) {
+        o.visible = Boolean(o.name && o.name.indexOf(prefix) === 0);
+      } else {
+        // Container/Parent-Gruppen sichtbar lassen, damit Kinder nicht verschwinden
+        o.visible = true;
+      }
+    });
+    glb.updateMatrixWorld(true);
+  }
+
+  function stopHouse3DRender() {
+    if (house3d.raf) {
+      cancelAnimationFrame(house3d.raf);
+      house3d.raf = 0;
+    }
+    if (house3d.resizeRetryRaf) {
+      cancelAnimationFrame(house3d.resizeRetryRaf);
+      house3d.resizeRetryRaf = 0;
+    }
+  }
+
+  function _house3dDisposeOverlays() {
+    if (!house3d.root) return;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
+    house3d.root.traverse(function (obj) {
+      if (obj.geometry) geometries.add(obj.geometry);
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          materials.add(m);
+          if (m.map) textures.add(m.map);
+        }
+      }
+    });
+    textures.forEach(t => { if (typeof t.dispose === 'function') t.dispose(); });
+    materials.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
+    geometries.forEach(g => { if (typeof g.dispose === 'function') g.dispose(); });
+    if (house3d.scene) {
+      house3d.scene.remove(house3d.root);
+    }
+    house3d.root = null;
+    house3d.markerRoot = null;
+    house3d.labels = null;
+    house3d.hovered = null;
+    house3d.selectedMesh = null;
+  }
+
+  function disposeHouse3D() {
+    stopHouse3DRender();
+    _house3dDisposeOverlays();
+    // GLB-Root im Cache behalten, nur aus der Szene lösen
+    if (house3d.glbRoot && house3d.scene) {
+      house3d.scene.remove(house3d.glbRoot);
+    }
+    house3d.lastSignature = '';
+  }
+
+  function house3dSignature() {
+    const lvl = _houseGetCurrentLevelObj();
+    const wallH = lvl && lvl.wall_height ? Number(lvl.wall_height).toFixed(2) : '2.60';
+    const rooms = lvl && Array.isArray(lvl.rooms) ? lvl.rooms : [];
+    const theme = document.documentElement ? (document.documentElement.getAttribute('data-theme') || '') : '';
+    const roomPart = rooms.map(r => [r.id, r.kind || 'room', r.plan_label || r.name || ''].join(':')).join('|');
+    const devPart = houseDevices
+      .filter(d => d.level === houseLevel && d.x !== null && d.x !== undefined && d.y !== null && d.y !== undefined)
+      .map(d => [d.id, d.kind || '', Number(d.x).toFixed(2), Number(d.y).toFixed(2), Boolean(d.active), d.name || ''].join(':'))
+      .join('|');
+    return houseLevel + '||' + wallH + '||' + theme + '||' + roomPart + '||' + devPart;
+  }
+
+  async function setHouseView(mode) {
+    const view3d = document.getElementById('houseView3d');
+    const btn3d = document.getElementById('houseBtn3d');
+    const svg2d = document.getElementById('houseSvg2d');
+    const btn2d = document.getElementById('houseBtn2d');
+    if (!view3d || !btn3d) return;
+
+    const nextMode = mode === '3d' ? '3d' : '2d';
+    houseView = nextMode;
+    const wsEl = document.querySelector('.house-workspace');
+    if (wsEl) wsEl.classList.toggle('is-3d', nextMode === '3d');
+    house3d.lastCamKey = '';
+    view3d.style.display = nextMode === '3d' ? 'block' : 'none';
+    if (svg2d) svg2d.style.display = nextMode === '3d' ? 'none' : 'block';
+    btn3d.classList.toggle('active-range', nextMode === '3d');
+    if (btn2d) btn2d.classList.toggle('active-range', nextMode === '2d');
+    _house3dHideTip();
+
+    if (nextMode === '3d') {
+      if (typeof setHouseEditMode === 'function' && houseEditMode) {
+        setHouseEditMode(false);
+      }
+      const loaded = await loadHouseThree();
+      if (!loaded) {
+        _house3dRevertUnavailable();
+        return;
+      }
+      const rendered = await renderHouse3D();
+      if (rendered !== false && houseView === '3d') {
+        _houseSetStatus('3D: ANSICHT · ZIEHEN IN 2D');
+      }
+    } else {
+      stopHouse3DRender();
+      _houseSetStatus(houseEditMode ? 'EDIT: GERÄTE ZIEHEN' : houseLastSyncText);
+      if (housePlan) renderHouseSvg();
+    }
+  }
+
+  async function renderHouse3D(retryAttempt = 0) {
+    const container = document.getElementById('houseView3d');
+    const btn3d = document.getElementById('houseBtn3d');
+    if (!container || !btn3d) return false;
+    if (houseView !== '3d') return false;
+    if (!housePlan) return false;
+
+    const loaded = await loadHouseThree();
+    if (!loaded) {
+      _house3dRevertUnavailable();
+      return false;
+    }
+
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w <= 0 || h <= 0) {
+      if (retryAttempt < 20) {
+        if (house3d.resizeRetryRaf) cancelAnimationFrame(house3d.resizeRetryRaf);
+        house3d.resizeRetryRaf = requestAnimationFrame(function () {
+          house3d.resizeRetryRaf = 0;
+          renderHouse3D(retryAttempt + 1);
+        });
+        return true;
+      }
+      return false;
+    }
+
+    const THREE = house3d.three;
+    const OrbitControls = house3d.OrbitControls;
+    const lvl = _houseGetCurrentLevelObj();
+    if (!lvl) return false;
+
+    if (!house3d.renderer) {
+      try {
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        renderer.setClearColor(0x000000, 0);
+        container.innerHTML = '';
+        container.appendChild(renderer.domElement);
+        house3d.renderer = renderer;
+        house3d.scene = new THREE.Scene();
+        house3d.camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
+
+        const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x2a3446, 1.6);
+        house3d.scene.add(hemi);
+        const amb = new THREE.AmbientLight(0xffffff, 0.28);
+        house3d.scene.add(amb);
+        const dir = new THREE.DirectionalLight(0xffffff, 2.0);
+        dir.position.set(6, 12, -4);
+        house3d.scene.add(dir);
+        const fill = new THREE.DirectionalLight(0xbcd2ff, 0.65);
+        fill.position.set(-7, 8, 7);
+        house3d.scene.add(fill);
+
+        house3d.raycaster = new THREE.Raycaster();
+        house3d.pointerNdc = new THREE.Vector2();
+      } catch (err) {
+        console.warn('renderHouse3D WebGL init failed:', err);
+        _house3dRevertUnavailable();
+        return false;
+      }
+    }
+
+    if (!house3d.resizeBound) {
+      house3d.resizeBound = true;
+      window.addEventListener('resize', function () {
+        if (houseView === '3d' && currentCategory === 'house') {
+          _house3dResize();
+        }
+      });
+    }
+    _house3dBindPointer();
+
+    const glb = await _house3dLoadGLB();
+    if (!glb) {
+      _houseSetStatus('3D-MODELL FEHLT');
+      return false;
+    }
+    if (houseView !== '3d') return false;
+
+    if (glb.parent !== house3d.scene) {
+      house3d.scene.add(glb);
+    }
+
+    // Sichtbarkeit der aktiven Ebene setzen und Bounding-Box nur aus sichtbaren Meshes bilden
+    _house3dApplyLevelVisibility(glb, houseLevel);
+    const box = new THREE.Box3();
+    glb.traverse(function (o) {
+      if (o.visible && o.isMesh && o.geometry) {
+        box.expandByObject(o);
+      }
+    });
+    if (box.isEmpty()) {
+      box.setFromObject(glb);
+    }
+
+    // GLB-Bodenplatte hat Dicke 0.06 (min.y = z_off - 0.06); Oberkante Boden = levelBaseY
+    const levelBaseY = box.min.y + 0.06;
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const radius = Math.max(1.0, size.length() / 2);
+
+    _house3dResize();
+
+    const aspect = (house3d.renderer.domElement && house3d.renderer.domElement.clientHeight > 0)
+      ? (house3d.renderer.domElement.clientWidth / house3d.renderer.domElement.clientHeight)
+      : 1;
+    const fovRad = THREE.MathUtils.degToRad((house3d.camera.fov || 45) / 2);
+    let dist = (radius / Math.sin(fovRad)) * 1.25;
+    if (aspect < 1) {
+      dist *= Math.max(1, (1 / aspect) * 0.85);
+    }
+    const camDir = new THREE.Vector3(0.12, 0.55, -0.83).normalize();
+    const camKey = houseLevel + ':' + Math.round(radius * 100) + ':' + aspect.toFixed(2);
+
+    if (!house3d.controls) {
+      const controls = new OrbitControls(house3d.camera, house3d.renderer.domElement);
+      controls.enableDamping = false;
+      controls.maxPolarAngle = Math.PI * 0.48;
+      house3d.controls = controls;
+    }
+    if (house3d.lastCamKey !== camKey) {
+      house3d.camera.position.copy(center).addScaledVector(camDir, dist);
+      house3d.controls.target.copy(center);
+      house3d.controls.minDistance = radius * 0.35;
+      house3d.controls.maxDistance = radius * 6;
+      house3d.controls.update();
+      // Auto-Fit: projizierte Ausdehnung der Bounding-Box in NDC messen, Distanz nachziehen
+      try {
+        const cam = house3d.camera;
+        cam.updateMatrixWorld(true);
+        const probe = new THREE.Vector3();
+        let maxN = 0;
+        for (let cx = 0; cx < 2; cx++) {
+          for (let cy = 0; cy < 2; cy++) {
+            for (let cz = 0; cz < 2; cz++) {
+              probe.set(cx ? box.max.x : box.min.x, cy ? box.max.y : box.min.y, cz ? box.max.z : box.min.z).project(cam);
+              maxN = Math.max(maxN, Math.abs(probe.x), Math.abs(probe.y));
+            }
+          }
+        }
+        if (maxN > 0.02) {
+          const fitFactor = Math.max(0.45, Math.min(3.0, maxN / 0.80));
+          const dirToCam = cam.position.clone().sub(center);
+          cam.position.copy(center).addScaledVector(dirToCam, fitFactor);
+          house3d.controls.update();
+        }
+      } catch (eFit) { }
+      house3d.lastCamKey = camKey;
+      house3d.lastLevel = houseLevel;
+    }
+
+    const sig = house3dSignature();
+    if (!house3d.root || sig !== house3d.lastSignature) {
+      _house3dDisposeOverlays();
+
+      const root = new THREE.Group();
+      const markerGroup = new THREE.Group();
+      const labelsGroup = new THREE.Group();
+      const lightsGroup = new THREE.Group();
+
+      const wallHeight = Number(lvl.wall_height) || 2.6;
+      const rooms = Array.isArray(lvl.rooms) ? lvl.rooms : [];
+
+      // Raum-Labels über den Flächenschwerpunkten
+      for (let i = 0; i < rooms.length; i++) {
+        const r = rooms[i];
+        const poly = _houseRoomPolygon(r);
+        const centroid = _housePolyCentroid(poly, r.bbox);
+        const labelText = r.plan_label || r.name || r.id;
+        const roomSprite = _house3dMakeLabelSprite(THREE, labelText, 256, 64, 'bold 28px monospace', 1.35, 0.34);
+        const labelY = levelBaseY + (r.kind === 'outdoor' ? 0.85 + 0.22 : wallHeight + 0.22);
+        roomSprite.position.set(centroid.x, labelY, centroid.y);
+        labelsGroup.add(roomSprite);
+      }
+
+      // Geräte-Marker, Solar-Anlage und Deckenleuchten dieser Ebene
+      let stemGeo = null;
+      let stemMat = null;
+      let sphereGeo = null;
+      let ringGeo = null;
+      let ringMat = null;
+      let lampGeo = null;
+      let activePointLights = 0;
+
+      const levelDevs = houseDevices.filter(d => d.level === houseLevel && d.x !== null && d.x !== undefined && d.y !== null && d.y !== undefined);
+      for (let i = 0; i < levelDevs.length; i++) {
+        const d = levelDevs[i];
+        const dx = Number(d.x);
+        const dy = Number(d.y);
+
+        if (d.kind === 'light') {
+          if (!lampGeo) {
+            lampGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16);
+          }
+          const isLit = d.active === true;
+          const lampMat = new THREE.MeshStandardMaterial({
+            color: 0xd9b26a,
+            emissive: 0xffd28a,
+            emissiveIntensity: isLit ? 1.6 : 0.12,
+            roughness: 0.35
+          });
+          const lampY = levelBaseY + wallHeight - 0.06;
+          const lampMesh = new THREE.Mesh(lampGeo, lampMat);
+          lampMesh.position.set(dx, lampY, dy);
+          lightsGroup.add(lampMesh);
+
+          if (isLit && activePointLights < 4) {
+            const pLight = new THREE.PointLight(0xffd08a, 5.0, 5.5, 2.0);
+            pLight.position.set(dx, lampY, dy);
+            lightsGroup.add(pLight);
+            activePointLights++;
+          }
+        }
+
+        if (d.kind === 'solar') {
+          const solarGroup = new THREE.Group();
+          solarGroup.position.set(dx, levelBaseY, dy);
+          solarGroup.userData.deviceId = d.id || 'solar';
+
+          const baseMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.28, 0.12, 12),
+            new THREE.MeshStandardMaterial({ color: 0x6f7c8e, roughness: 0.7 })
+          );
+          baseMesh.position.set(0, 0.06, 0);
+          solarGroup.add(baseMesh);
+
+          const mastMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.04, 0.05, 0.44, 8),
+            new THREE.MeshStandardMaterial({ color: 0x6f7c8e, roughness: 0.7 })
+          );
+          mastMesh.position.set(0, 0.32, 0);
+          solarGroup.add(mastMesh);
+
+          const panelsGroup = new THREE.Group();
+          panelsGroup.position.set(0, 0.55, 0);
+          panelsGroup.rotation.x = -0.45;
+          panelsGroup.rotation.y = 0.08;
+
+          const panelGeo = new THREE.BoxGeometry(0.95, 0.05, 0.62);
+          const panelMat = new THREE.MeshStandardMaterial({ color: 0x1c3a70, metalness: 0.3, roughness: 0.35 });
+          const frameGeo = new THREE.BoxGeometry(1.01, 0.035, 0.68);
+          const frameMat = new THREE.MeshStandardMaterial({
+            color: 0xffb300,
+            emissive: 0xffb300,
+            emissiveIntensity: d.active ? 0.35 : 0.12,
+            roughness: 0.4
+          });
+
+          const offsets = [-0.52, 0.52];
+          for (let p = 0; p < offsets.length; p++) {
+            const pMesh = new THREE.Mesh(panelGeo, panelMat);
+            pMesh.position.set(offsets[p], 0.01, 0);
+            panelsGroup.add(pMesh);
+
+            const fMesh = new THREE.Mesh(frameGeo, frameMat);
+            fMesh.position.set(offsets[p], -0.012, 0);
+            panelsGroup.add(fMesh);
+          }
+
+          solarGroup.add(panelsGroup);
+
+          const solarSprite = _house3dMakeLabelSprite(THREE, 'SOLAR · SSW', 256, 48, 'bold 22px monospace', 1.15, 0.22);
+          solarSprite.position.set(0, 1.15, 0);
+          solarGroup.add(solarSprite);
+
+          markerGroup.add(solarGroup);
+        } else {
+          if (!stemGeo) {
+            stemGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.32, 8);
+            stemMat = new THREE.MeshStandardMaterial({ color: 0x7d8a9c, roughness: 0.7 });
+            sphereGeo = new THREE.SphereGeometry(0.15, 16, 12);
+          }
+          const devGroup = new THREE.Group();
+          devGroup.position.set(dx, levelBaseY, dy);
+          devGroup.userData.deviceId = d.id;
+
+          const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+          stemMesh.position.set(0, 0.16, 0);
+          devGroup.add(stemMesh);
+
+          const col = _house3dKindColor(d.kind);
+          const sphereMat = new THREE.MeshStandardMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: d.active ? 0.55 : 0.12,
+            roughness: 0.4
+          });
+          const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
+          sphereMesh.position.set(0, 0.40, 0);
+          sphereMesh.userData.deviceId = d.id;
+          devGroup.add(sphereMesh);
+
+          if (d.active) {
+            if (!ringGeo) {
+              ringGeo = new THREE.TorusGeometry(0.21, 0.02, 8, 24);
+              ringMat = new THREE.MeshStandardMaterial({ color: 0xf2c14e, emissive: 0xf2c14e, emissiveIntensity: 0.45, roughness: 0.3 });
+            }
+            const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+            ringMesh.position.set(0, 0.40, 0);
+            ringMesh.rotation.x = Math.PI / 2;
+            devGroup.add(ringMesh);
+          }
+
+          const iconPrefix = d.kind === 'light' ? '💡 ' : '';
+          const devLabel = iconPrefix + _houseShortLabel(d.name || d.id, 18);
+          const devSprite = _house3dMakeLabelSprite(THREE, devLabel, 256, 48, 'bold 22px monospace', 1.05, 0.20);
+          devSprite.position.set(0, 0.72, 0);
+          devGroup.add(devSprite);
+
+          markerGroup.add(devGroup);
+        }
+      }
+
+      root.add(markerGroup);
+      root.add(lightsGroup);
+      root.add(labelsGroup);
+      house3d.scene.add(root);
+      house3d.root = root;
+      house3d.markerRoot = markerGroup;
+      house3d.labels = labelsGroup;
+      house3d.lastSignature = sig;
+    }
+
+    if (!house3d.raf) {
+      const frame = function () {
+        if (houseView !== '3d' || currentCategory !== 'house' || !house3d.renderer || !house3d.scene || !house3d.camera) {
+          house3d.raf = 0;
+          return;
+        }
+        house3d.raf = requestAnimationFrame(frame);
+        if (house3d.controls) house3d.controls.update();
+        house3d.renderer.render(house3d.scene, house3d.camera);
+      };
+      house3d.raf = requestAnimationFrame(frame);
+    }
+
+    return true;
+  }
+
+  // Initialer Boot-Ablauf (schlank: nur aktiver System-Tab, keine Page-Load-Init-Welle)
   function bootDashboard() {
     renderStats(initialStats);
-    if (initialStats?.nine_router) {
-      renderNineRouterStats(initialStats.nine_router);
-    }
     const initialTimeEl = document.getElementById('chatInitialTime');
     if (initialTimeEl) initialTimeEl.textContent = formatTimeNow();
-    loadChatModels();
     ensureChart(() => {
       initHistoryChart();
-      initNineRouterCharts();
-      initHermesChart();
     });
-    startFantasyAutoRefresh();
-    checkHomeAssistantConfig();
-    startHaAutoRefresh();
-    loadSolarData(false);
-    startSolarAutoRefresh();
-    initLcarsVoiceComm();
     fetchPermissionsStatus();
-    loadCycleData();
-    checkPulsecastStatus();
-    checkGeminiLiveStatus();
-    startDevteamAutoRefresh();
-    startKnowledgeAutoRefresh();
-    startResearchAutoRefresh();
     checkLcarsAuthUser();
   }
 
@@ -11696,7 +15446,7 @@
           const logoutBtn = document.getElementById('topLogoutBtn');
           if (logoutBtn) {
             logoutBtn.style.display = 'inline-block';
-            logoutBtn.style.backgroundColor = 'var(--c-red)';
+            logoutBtn.style.backgroundColor = '#9f1239';
             logoutBtn.style.color = '#ffffff';
             logoutBtn.textContent = '⏻ LOGOUT';
             logoutBtn.onclick = lcarsLogout;
@@ -11763,6 +15513,9 @@
     localStorage.setItem('haMotionAlarmEnabled', _alarmEnabled.toString());
     _syncAlarmUI();
     if (typeof playLcarsBeep === 'function') playLcarsBeep(_alarmEnabled ? 880 : 440, _alarmEnabled ? 1760 : 880);
+    if (typeof onAlarmToggleChanged === 'function') {
+      onAlarmToggleChanged(_alarmEnabled);
+    }
   }
 
   // Initialize alarm state on load

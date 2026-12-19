@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-LCARS Asynchronous Auth Reverse Proxy for Cloudflare Named Tunnel (*.pimmel.site).
+LCARS Asynchronous Auth Reverse Proxy for Cloudflare Named Tunnel (*.dragonhouse.space).
 Runs on 127.0.0.1:5050. Intercepts incoming external traffic from cloudflared for protected services,
 verifies lcars_session cookie against user_service (users.db), checks role permissions,
-redirects unauthenticated requests to https://dash.pimmel.site/login,
+redirects unauthenticated requests to https://dash.dragonhouse.space/login,
 and forwards authorized requests (HTTP, Range Streaming, WebSockets) to local service ports.
 """
 
@@ -21,7 +21,7 @@ except ImportError:
     from .user_service import user_service
 
 DEFAULT_PORT = 5050
-DASHBOARD_LOGIN_URL = "https://dash.pimmel.site/login"
+DASHBOARD_LOGIN_URL = "https://dash.dragonhouse.space/login"
 
 # Standard-Zuordnungen: Subdomain -> {port, service_key}
 DEFAULT_SUBDOMAIN_MAP = {
@@ -30,6 +30,9 @@ DEFAULT_SUBDOMAIN_MAP = {
     "mat": {"port": 5580, "service": "matter", "name": "Matter Server"},
     "head": {"port": 8787, "service": "headroom", "name": "Headroom AI"},
     "port": {"port": 631, "service": "cups", "name": "CUPS Druckerdienst"},
+    "pi": {"port": 3001, "service": "pi_webui", "name": "Pi WebUI"},
+    "hermes": {"port": 9119, "service": "hermes", "name": "Hermes Agent WebUI"},
+    "dune": {"port": 8088, "service": "dune", "name": "Dune (1992) Web Edition"},
 }
 
 
@@ -42,6 +45,8 @@ class LcarsAuthProxy:
         self.subdomain_map = dict(DEFAULT_SUBDOMAIN_MAP)
         self.server = None
         self._running = False
+        self._start_lock = threading.Lock()
+        self._bg_started = False
         if self.user_service and hasattr(self.user_service, "register_service"):
             for sub, info in self.subdomain_map.items():
                 self.user_service.register_service(
@@ -67,6 +72,16 @@ class LcarsAuthProxy:
                 subdomain=subdomain,
                 port=target_port,
             )
+
+    def get_login_url_for_host(self, host_header: str) -> str:
+        if not host_header:
+            return self.login_url
+        host_only = host_header.split(":")[0].strip().lower()
+        parts = host_only.split(".")
+        if len(parts) >= 2:
+            base_domain = ".".join(parts[-2:])
+            return f"https://dash.{base_domain}/login"
+        return self.login_url
 
     def resolve_subdomain(self, host_header: str) -> tuple[str, dict] | tuple[None, None]:
         if not host_header:
@@ -147,7 +162,17 @@ class LcarsAuthProxy:
             user_session = self.user_service.validate_session(session_id) if session_id else None
             is_websocket = (headers.get("upgrade", "").lower() == "websocket")
 
-            if not user_session:
+            # PUBLIC WHITELIST für PulseCast (Medien und Playlisten)
+            is_public_route = False
+            if service_key == "pulsecast":
+                if (path.startswith("/api/media/") or 
+                    path.startswith("/api/playlist") or 
+                    path.startswith("/api/iptv/playlist") or 
+                    path.startswith("/pulsecast.m3u") or
+                    path.startswith("/playlist.m3u")):
+                    is_public_route = True
+
+            if not user_session and not is_public_route:
                 # Nicht authentifiziert
                 self.user_service.log_audit(
                     username="ANONYMOUS",
@@ -162,10 +187,11 @@ class LcarsAuthProxy:
                 is_html_req = ("text/html" in accept_header or method == "GET") and not path.startswith("/api/") and not is_websocket
 
                 if is_html_req:
-                    # 302 Redirect zur LCARS Login-Seite
+                    # 302 Redirect zur passenden Dashboard Login-Seite
+                    login_base = self.get_login_url_for_host(host_header)
                     target_full_url = f"https://{host_header}{path}"
                     encoded_return = urllib.parse.quote(target_full_url, safe="")
-                    redirect_url = f"{self.login_url}?return_to={encoded_return}"
+                    redirect_url = f"{login_base}?return_to={encoded_return}"
 
                     resp = (
                         f"HTTP/1.1 302 Found\r\n"
@@ -180,7 +206,8 @@ class LcarsAuthProxy:
                     return
                 else:
                     # 401 Unauthorized für API / WebSockets
-                    err_body = '{"error": "Unauthorized", "login_url": "' + self.login_url + '"}\n'
+                    login_base = self.get_login_url_for_host(host_header)
+                    err_body = '{"error": "Unauthorized", "login_url": "' + login_base + '"}\n'
                     resp = (
                         f"HTTP/1.1 401 Unauthorized\r\n"
                         f"Content-Type: application/json\r\n"
@@ -194,18 +221,19 @@ class LcarsAuthProxy:
                     return
 
             # 3. Autorisierungsprüfung (Darf dieser User den Service nutzen?)
-            has_perm = self.user_service.check_service_permission(user_session, service_key)
-            if not has_perm:
-                self.user_service.log_audit(
-                    username=user_session["username"],
-                    event="ACCESS_DENIED_FORBIDDEN",
-                    target_service=service_key,
-                    ip=client_ip,
-                    user_agent=user_agent,
-                    details=f"User lacks permission for {service_key}",
-                )
-                self._send_forbidden(client_writer, user_session["username"], service_info["name"])
-                return
+            if not is_public_route:
+                has_perm = self.user_service.check_service_permission(user_session, service_key)
+                if not has_perm:
+                    self.user_service.log_audit(
+                        username=user_session["username"],
+                        event="ACCESS_DENIED_FORBIDDEN",
+                        target_service=service_key,
+                        ip=client_ip,
+                        user_agent=user_agent,
+                        details=f"User lacks permission for {service_key}",
+                    )
+                    self._send_forbidden(client_writer, user_session["username"], service_info["name"])
+                    return
 
             # 4. Verbindung zum Zielport aufbauen
             try:
@@ -224,15 +252,25 @@ class LcarsAuthProxy:
                 lk = k.lower()
                 if not is_websocket and lk == "connection":
                     continue
+                # Verhindere Duplikate von X-Forwarded Headern, da Cloudflare sie bereits setzt
+                if lk in ["x-forwarded-for", "x-forwarded-proto", "x-forwarded-user", "x-forwarded-host"]:
+                    continue
                 out_headers.append(line)
 
             if not is_websocket:
                 out_headers.append("Connection: close")
 
-            # Hilfreiche Forward-Header injizieren
-            out_headers.append(f"X-Forwarded-User: {user_session['username']}")
+            # Host-Header umschreiben, falls Upstream ein loopback-only Service ist (z.B. Hermes DNS-Rebinding Schutz)
+            if service_key == "hermes":
+                out_headers = [line for line in out_headers if not line.lower().startswith("host:")]
+                out_headers.insert(0, f"Host: 127.0.0.1:{target_port}")
+
+            # Hilfreiche Forward-Header injizieren (nur einmal)
+            current_user = user_session['username'] if user_session else "ANONYMOUS"
+            out_headers.append(f"X-Forwarded-User: {current_user}")
             out_headers.append(f"X-Forwarded-For: {client_ip}")
             out_headers.append("X-Forwarded-Proto: https")
+            out_headers.append(f"X-Forwarded-Host: {host_header}")
 
             new_header_block = req_line + "\r\n" + "\r\n".join(out_headers) + "\r\n\r\n"
             target_writer.write(new_header_block.encode("utf-8"))
@@ -302,7 +340,7 @@ class LcarsAuthProxy:
             f"<h1 style='color:#ff9900; letter-spacing:2px;'>LCARS SICHERHEITSPROTOKOLL // 403 ACCESS DENIED</h1>"
             f"<p style='color:#ffffff; font-size:1.1rem;'>ZUGRIFF VERWEIGERT FÜR BENUTZER: <b style='color:#ffcc00;'>{username}</b></p>"
             f"<p style='color:#aaaaaa;'>Ihr Account verfügt nicht über die erforderliche Sicherheitsstufe für: <b style='color:#ffffff;'>{service_name}</b></p>"
-            f"<p style='margin-top:30px;'><a href='https://dash.pimmel.site' style='color:#ff9900; text-decoration:none; border:1px solid #ff9900; padding:10px 20px; border-radius:4px;'>ZURÜCK ZUM LCARS DASHBOARD</a></p>"
+            f"<p style='margin-top:30px;'><a href='https://dash.dragonhouse.space' style='color:#ff9900; text-decoration:none; border:1px solid #ff9900; padding:10px 20px; border-radius:4px;'>ZURÜCK ZUM LCARS DASHBOARD</a></p>"
             f"</body></html>"
         )
         resp = (
@@ -352,8 +390,10 @@ class LcarsAuthProxy:
                 await self.server.serve_forever()
 
     def start_background(self):
-        if self._running:
-            return None
+        with self._start_lock:
+            if self._running or self._bg_started:
+                return None
+            self._bg_started = True
         def _run():
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -361,6 +401,9 @@ class LcarsAuthProxy:
                 loop.run_until_complete(self.serve_forever())
             except Exception as e:
                 print(f"[AUTH_PROXY] Hintergrundserver beendet: {e}", file=sys.stderr)
+            finally:
+                with self._start_lock:
+                    self._bg_started = False
         t = threading.Thread(target=_run, daemon=True, name="LcarsAuthProxyThread")
         t.start()
         return t

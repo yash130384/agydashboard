@@ -11,3 +11,6 @@ static/leto
 config.local.json
 data_cache/
 *.sqlite*
+
+config.json
+config.json.bak

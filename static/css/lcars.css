@@ -13,17 +13,20 @@
       --bar-height: 24px;
       --pill-height: 54px;
 
-      /* Classic TNG Theme (Default) */
+      /* Classic TNG Theme (Default) - WCAG AA verified (>=4.5:1) */
       --c-primary: #eb943a;       /* Okuda Orange */
       --c-secondary: #baa4e5;     /* African Violet / Lilac */
       --c-blue: #8899ff;          /* Bluey */
       --c-almond: #d29b7f;        /* Almond */
       --c-butterscotch: #ea9c72;  /* Butterscotch */
-      --c-red: #cf4f4f;           /* Mars Red / Danger */
+      --c-red: #ef6a6a;           /* Mars Red / Danger (5.97:1 on card) */
       --c-gold: #edb378;          /* Barley Gold */
       --c-text: #ffffff;
+      --c-text-muted: #a3adc0;    /* Muted secondary text (8.1:1 on card) */
+      --c-chart-grid: rgba(255, 255, 255, 0.10);
+      --c-focus-ring: #ffffff;
       --c-card-bg: rgba(18, 18, 26, 0.92);
-      --c-card-border: rgba(235, 148, 58, 0.35);
+      --c-card-border: rgba(235, 148, 58, 0.38);
 
       /* UI element assignments */
       --elbow-top: var(--c-blue);
@@ -33,100 +36,127 @@
       --nav-active: #ffffff;
     }
 
-    /* Nemesis Blue Tactical Theme */
+    /* Nemesis Blue Tactical Theme - WCAG AA verified */
     [data-theme="nemesis"] {
       --c-primary: #6699ff;
       --c-secondary: #88bbff;
-      --c-blue: #0048f0;
+      --c-blue: #6fa3ff;
       --c-almond: #ff8833;
-      --c-butterscotch: #2266ff;
-      --c-red: #da2537;
+      --c-butterscotch: #5c9bff;
+      --c-red: #f46270;
       --c-gold: #ebf0ff;
+      --c-text-muted: #a3adc0;
       --elbow-top: #6699ff;
-      --elbow-bottom: #0048f0;
+      --elbow-bottom: #5c9bff;
       --banner-color: #88bbff;
       --data-cascade-color: #6699ff;
-      --c-card-border: rgba(102, 153, 255, 0.4);
+      --c-card-border: rgba(102, 153, 255, 0.42);
     }
 
-    /* Lower Decks Warm Theme */
+    /* Lower Decks Warm Theme - WCAG AA verified */
     [data-theme="lowerdecks"] {
       --c-primary: #ffaa44;
-      --c-secondary: #ff7700;
+      --c-secondary: #ff841a;
       --c-blue: #ffcc99;
       --c-almond: #ffeecc;
       --c-butterscotch: #ff9911;
-      --c-red: #ff4400;
+      --c-red: #ff5c33;
       --c-gold: #faad44;
+      --c-text-muted: #b8b0a4;
       --elbow-top: #ffaa44;
-      --elbow-bottom: #ff7700;
+      --elbow-bottom: #ff841a;
       --banner-color: #ffaa44;
       --data-cascade-color: #ffaa44;
-      --c-card-border: rgba(255, 170, 68, 0.4);
+      --c-card-border: rgba(255, 170, 68, 0.42);
     }
 
-    /* Lower Decks PADD Theme */
+    /* Lower Decks PADD Theme - WCAG AA verified */
     [data-theme="lowerdecks-padd"] {
-      --c-primary: #5588ee;
+      --c-primary: #6396ff;
       --c-secondary: #66ccff;
       --c-blue: #7799dd;
       --c-almond: #88eeff;
-      --c-butterscotch: #455580;
-      --c-red: #ff3500;
+      --c-butterscotch: #7e99d6;
+      --c-red: #ff5e3a;
       --c-gold: #f3f3fc;
-      --elbow-top: #5588ee;
-      --elbow-bottom: #344470;
+      --c-text-muted: #a3adc0;
+      --elbow-top: #6396ff;
+      --elbow-bottom: #5e77b8;
       --banner-color: #66ccff;
-      --data-cascade-color: #5588ee;
-      --c-card-border: rgba(85, 136, 238, 0.4);
+      --data-cascade-color: #6396ff;
+      --c-card-border: rgba(99, 150, 255, 0.42);
     }
 
-    /* Picard 25th Century Theme */
+    /* Picard 25th Century Theme - WCAG AA verified */
     [data-theme="picard"] {
       --c-primary: #37a6d1;
       --c-secondary: #41c4f7;
-      --c-blue: #2a7193;
+      --c-blue: #56b4dc;
       --c-almond: #9ea5ba;
       --c-butterscotch: #ff6753;
-      --c-red: #e7442a;
+      --c-red: #f05e47;
       --c-gold: #f3f4f7;
+      --c-text-muted: #a3adc0;
       --elbow-top: #37a6d1;
-      --elbow-bottom: #1c3c55;
+      --elbow-bottom: #3a7ca5;
       --banner-color: #41c4f7;
       --data-cascade-color: #37a6d1;
-      --c-card-border: rgba(55, 166, 209, 0.4);
+      --c-card-border: rgba(55, 166, 209, 0.42);
     }
 
-    /* Voyager Theme */
+    /* Voyager Theme - WCAG AA verified */
     [data-theme="voyager"] {
       --c-primary: #55a7ff;
       --c-secondary: #fb9004;
-      --c-blue: #2288ff;
+      --c-blue: #54a2ff;
       --c-almond: #ffe1ca;
       --c-butterscotch: #ffbb33;
-      --c-red: #ff3300;
-      --c-gold: #94b300;
+      --c-red: #ff5c3a;
+      --c-gold: #a8c726;
+      --c-text-muted: #a3adc0;
       --elbow-top: #828cad;
       --elbow-bottom: #74788b;
       --banner-color: #55a7ff;
       --data-cascade-color: #55a7ff;
-      --c-card-border: rgba(85, 167, 255, 0.4);
+      --c-card-border: rgba(85, 167, 255, 0.42);
     }
 
-    /* Red Alert Combat Theme (Automatisch bei Alarm) */
+    /* Visionary Glass Theme (Electric Mint & Ocean - Light Mode, WCAG AA verified) */
+    [data-theme="vision-glass"] {
+      --c-primary: #005a8c;
+      --c-secondary: #00665d;
+      --c-blue: #0369a1;
+      --c-almond: #0f766e;
+      --c-butterscotch: #00698f;
+      --c-red: #b91c1c;
+      --c-gold: #005a8c;
+      --c-text: #151c22;
+      --c-text-muted: #475569;
+      --c-chart-grid: rgba(15, 23, 42, 0.12);
+      --c-focus-ring: #005a8c;
+      --elbow-top: #005a8c;
+      --elbow-bottom: #00665d;
+      --banner-color: #005a8c;
+      --data-cascade-color: #00665d;
+      --c-card-border: rgba(15, 23, 42, 0.14);
+      --c-card-bg: rgba(255, 255, 255, 0.82);
+    }
+
+    /* Red Alert Combat Theme (Automatisch bei Alarm - WCAG AA verified) */
     [data-theme="redalert"] {
-      --c-primary: #cf3030;
-      --c-secondary: #ff4444;
+      --c-primary: #f26060;
+      --c-secondary: #ff6b6b;
       --c-blue: #ffaa00;
-      --c-almond: #881111;
-      --c-butterscotch: #ff2222;
-      --c-red: #ff0000;
+      --c-almond: #ff8a7a;
+      --c-butterscotch: #ff5a5a;
+      --c-red: #ff5252;
       --c-gold: #ffcc00;
-      --elbow-top: #cf3030;
-      --elbow-bottom: #881111;
-      --banner-color: #ff4444;
-      --data-cascade-color: #ff3333;
-      --c-card-border: rgba(207, 48, 48, 0.65);
+      --c-text-muted: #d4a6a6;
+      --elbow-top: #f26060;
+      --elbow-bottom: #e05555;
+      --banner-color: #ff6b6b;
+      --data-cascade-color: #f26060;
+      --c-card-border: rgba(242, 96, 96, 0.65);
     }
 
     /* ==========================================================================
@@ -528,6 +558,365 @@
     .nav-personal-subpillar { display: flex; flex-direction: column; gap: 3px; padding: 4px 0 4px 6px; background: rgba(0, 0, 0, 0.45); border-left: 3px solid var(--c-gold); }
     .lcars-sub-pill { height: 38px !important; font-size: 0.95rem !important; padding: 0.25rem 0.6rem !important; }
     .pill-solar { background-color: var(--c-gold); color: #000; }
+    .pill-heating { background-color: var(--c-butterscotch); color: #000; }
+
+    /* LCARS Heizung (Kasa/Matter Thermostate — 2-Spalten-Raster, Drehregler, Einzelgraph) */
+    .heating-range-group {
+      display: flex;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .heating-ui-version {
+      font-family: var(--mono-family);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 0.14rem 0.48rem;
+      border-radius: 4px;
+      background: #141a24;
+      border: 1px solid #2b3550;
+      color: #c9d3e3;
+    }
+    .heating-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+      margin-top: 0.85rem;
+    }
+    @media (max-width: 1500px) {
+      .heating-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .heating-card {
+      background: #141a24;
+      border: 1px solid #2b3550;
+      border-left: 6px solid var(--c-butterscotch);
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      padding: 0.9rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      min-width: 0;
+    }
+    .heating-card.heating-unavailable {
+      opacity: 0.65;
+      border-left-color: var(--c-red);
+    }
+    .heating-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      flex-wrap: wrap;
+    }
+    .heating-card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      min-width: 0;
+    }
+    .heating-card-name {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--c-gold);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .heating-card-state {
+      font-family: var(--mono-family);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.14rem 0.52rem;
+      border-radius: 999px;
+      background: rgba(237, 179, 120, 0.16);
+      color: var(--c-gold);
+      letter-spacing: 0.05em;
+    }
+    .heating-card-state.state-heat {
+      background: rgba(235, 148, 58, 0.24);
+      color: var(--c-primary);
+    }
+    .heating-card-state.state-idle {
+      background: rgba(136, 153, 255, 0.16);
+      color: var(--c-blue);
+    }
+    .heating-card.heating-unavailable .heating-card-state {
+      background: rgba(239, 106, 106, 0.18);
+      color: var(--c-red);
+    }
+    .heating-card-current-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0.45rem;
+    }
+    .heating-current-label {
+      font-size: 0.74rem;
+      color: var(--c-text-muted);
+      font-family: var(--mono-family);
+      letter-spacing: 0.05em;
+    }
+    .heating-current-val {
+      font-size: 1.7rem;
+      font-weight: 700;
+      font-family: var(--mono-family);
+      color: var(--c-primary);
+      line-height: 1;
+    }
+    .heating-card-body {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 0.85rem;
+      align-items: center;
+      min-width: 0;
+    }
+    @media (max-width: 680px) {
+      .heating-card-body {
+        grid-template-columns: 1fr;
+      }
+    }
+    .heating-dial-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.45rem;
+      background: #0f131a;
+      border: 1px solid #2b3550;
+      border-radius: 8px;
+    }
+    .heating-dial-ist {
+      display: flex;
+      align-items: baseline;
+      gap: 0.4rem;
+    }
+    .heating-dial-ist-val {
+      font-family: var(--mono-family);
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--c-text);
+    }
+    .heating-dial {
+      width: 200px;
+      height: 200px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      border-radius: 50%;
+      transition: box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+    .heating-dial:hover {
+      box-shadow: 0 0 16px rgba(255, 204, 102, 0.24);
+    }
+    .heating-dial:hover .heating-dial-track {
+      stroke: #3a465c;
+    }
+    .heating-dial:focus-visible {
+      outline: 2px solid #ffcc66;
+      outline-offset: 3px;
+      box-shadow: 0 0 0 4px rgba(255, 204, 102, 0.28);
+    }
+    .heating-dial.is-dragging {
+      cursor: grabbing;
+      box-shadow: 0 0 22px rgba(255, 180, 92, 0.38);
+    }
+    .heating-dial.is-saving {
+      opacity: 0.72;
+      cursor: wait;
+    }
+    .heating-card.heating-unavailable .heating-dial {
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .heating-dial-svg {
+      display: block;
+      width: 200px;
+      height: 200px;
+      overflow: visible;
+    }
+    .heating-dial-track {
+      transition: stroke 0.15s ease;
+    }
+    .heating-dial-scale-num,
+    .heating-dial-value,
+    .heating-dial-unit,
+    .heating-dial-sub {
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+    .heating-dial-knob {
+      filter: drop-shadow(0 0 5px rgba(255, 180, 92, 0.55));
+    }
+    .heating-dial-hint {
+      font-family: var(--mono-family);
+      font-size: 0.68rem;
+      color: #9fb0c7;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
+    .heating-chart-col {
+      min-width: 0;
+      width: 100%;
+    }
+    .heating-chart-panel {
+      background: #0f131a;
+      border: 1px solid #2b3550;
+      border-radius: 8px;
+      padding: 0.35rem 0.4rem;
+      height: 210px;
+      position: relative;
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+    }
+    @media (max-width: 1500px) {
+      .heating-chart-panel {
+        height: 260px;
+      }
+    }
+    .heating-chart-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: calc(100% - 1rem);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      background: rgba(11, 15, 20, 0.72);
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      pointer-events: none;
+      font-family: var(--mono-family);
+      font-size: 0.78rem;
+      color: #9fb0c7;
+      letter-spacing: 0.04em;
+      z-index: 2;
+    }
+    /* Rückgängig-Banner für Sollwertänderungen (unten rechts in der Heizungssektion) */
+    .heating-undo-toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 10001;
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      padding: 0.65rem 0.95rem;
+      background: #141a24;
+      border: 1px solid var(--c-gold);
+      border-left: 5px solid var(--c-butterscotch);
+      border-radius: 6px;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72);
+      font-family: var(--mono-family);
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: #e8eef7;
+      letter-spacing: 0.04em;
+      max-width: calc(100vw - 32px);
+    }
+    .heating-undo-btn {
+      background: var(--c-gold);
+      color: #000;
+      border: none;
+      border-radius: 4px;
+      padding: 0.3rem 0.65rem;
+      font-family: var(--mono-family);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .heating-undo-btn:hover {
+      background: var(--c-primary);
+    }
+    .heating-undo-btn:focus-visible {
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
+
+    /* Vision Glass (Helles Theme) — hoher Kontrast für Heizung-Panels, Dial und Overlay */
+    html[data-theme="vision-glass"] .heating-card {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, 0.18);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+    }
+    html[data-theme="vision-glass"] .heating-card-head {
+      border-bottom-color: rgba(15, 23, 42, 0.16);
+    }
+    html[data-theme="vision-glass"] .heating-dial-col,
+    html[data-theme="vision-glass"] .heating-chart-panel {
+      background: #f4f7fb;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    html[data-theme="vision-glass"] .heating-ui-version {
+      background: #f4f7fb;
+      border-color: rgba(15, 23, 42, 0.18);
+      color: #334155;
+    }
+    html[data-theme="vision-glass"] .heating-dial:hover {
+      box-shadow: 0 0 14px rgba(15, 23, 42, 0.16);
+    }
+    html[data-theme="vision-glass"] .heating-dial-track {
+      stroke: #cbd5e1;
+    }
+    html[data-theme="vision-glass"] .heating-dial:hover .heating-dial-track {
+      stroke: #94a3b8;
+    }
+    html[data-theme="vision-glass"] .heating-dial-arc {
+      stroke: #b45309;
+    }
+    html[data-theme="vision-glass"] .heating-dial-tick {
+      stroke: #475569;
+    }
+    html[data-theme="vision-glass"] .heating-dial-scale-num {
+      fill: #1e293b;
+    }
+    html[data-theme="vision-glass"] .heating-dial-sub {
+      fill: #475569;
+    }
+    html[data-theme="vision-glass"] .heating-dial-value {
+      fill: #0f172a;
+    }
+    html[data-theme="vision-glass"] .heating-dial-unit {
+      fill: #334155;
+    }
+    html[data-theme="vision-glass"] .heating-dial-knob {
+      fill: #c2410c;
+      stroke: #ffffff;
+      filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.35));
+    }
+    html[data-theme="vision-glass"] .heating-dial-current-dot {
+      fill: #0369a1;
+      stroke: #ffffff;
+    }
+    html[data-theme="vision-glass"] .heating-dial-hint {
+      color: #475569;
+    }
+    html[data-theme="vision-glass"] .heating-chart-overlay {
+      background: rgba(244, 247, 251, 0.85);
+      color: #475569;
+    }
+    html[data-theme="vision-glass"] .heating-undo-toast {
+      background: #ffffff;
+      border-color: #b45309;
+      color: #0f172a;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.22);
+    }
+    html[data-theme="vision-glass"] .heating-undo-btn {
+      background: #b45309;
+      color: #ffffff;
+    }
     .pill-ha { background-color: var(--c-secondary); }
     .pill-cycle { background-color: var(--c-secondary); color: #000; }
     .pill-pulsecast { background-color: var(--c-butterscotch); color: #000; }
@@ -681,8 +1070,8 @@
       color: var(--c-text);
     }
     .perm-desc {
-      font-size: 0.75rem;
-      color: #888888;
+      font-size: 0.78rem;
+      color: var(--c-text-muted);
     }
 
     /* Cycle Tracker UI */
@@ -1177,6 +1566,50 @@
       letter-spacing: 0.05em;
     }
 
+    /* Compact LCARS density for system view */
+    #section-system {
+      --card-padding: 0.65rem 0.85rem;
+    }
+    #section-system .readout-grid {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.6rem;
+      margin-bottom: 0.9rem;
+    }
+    #section-system .lcars-card {
+      padding: var(--card-padding);
+      border-radius: 0 8px 8px 0;
+      border-left-width: 4px;
+    }
+    #section-system .card-head {
+      margin-bottom: 0.25rem;
+    }
+    #section-system .card-head-title {
+      font-size: 0.8rem;
+    }
+    #section-system .card-head-icon {
+      font-size: 1rem;
+    }
+    #section-system .card-metric {
+      font-size: 1.5rem;
+      margin-bottom: 0.2rem;
+    }
+    #section-system .card-metric-sub {
+      font-size: 0.74rem;
+      margin-bottom: 0.35rem;
+      line-height: 1.25;
+    }
+    #section-system .lcars-bar-track {
+      height: 8px;
+    }
+    #section-system .left-action-btn {
+      padding: 0.25rem 0.6rem;
+      font-size: 0.75rem;
+    }
+    #section-system .badge-status {
+      font-size: 0.7rem;
+      padding: 0.1rem 0.45rem;
+    }
+
     /* Grids & Cards (Fully Responsive) */
     .readout-grid {
       display: grid;
@@ -1269,9 +1702,9 @@
       text-transform: uppercase;
       white-space: nowrap;
     }
-    .badge-online { background-color: #059669; color: #fff; }
-    .badge-offline { background-color: #dc2626; color: #fff; }
-    .badge-warn { background-color: #d97706; color: #fff; }
+    .badge-online { background-color: #036b4f; color: #fff; }
+    .badge-offline { background-color: #991b1b; color: #fff; }
+    .badge-warn { background-color: #92400e; color: #fff; }
 
     /* URL Action Buttons in Cards */
     .card-action-links {
@@ -1335,6 +1768,7 @@
       display: flex;
       justify-content: flex-end;
       align-items: center;
+      gap: 0.5rem;
       margin-top: 0.65rem;
       padding-top: 0.45rem;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -1348,6 +1782,28 @@
       border: 1px solid rgba(255, 170, 68, 0.3);
       border-radius: 6px;
       background: rgba(255, 170, 68, 0.08);
+    }
+    .btn-assign-domain {
+      background-color: rgba(186, 164, 229, 0.15);
+      color: var(--c-secondary);
+      border: 1px solid var(--c-secondary);
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 0.25rem 0.65rem;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      transition: all 0.15s ease;
+      margin-right: auto;
+    }
+    .btn-assign-domain:hover {
+      background-color: var(--c-secondary);
+      color: #000;
+      transform: scale(1.02);
     }
     .btn-stop-service {
       background-color: rgba(207, 48, 48, 0.15);
@@ -1369,6 +1825,235 @@
       background-color: var(--c-red);
       color: #000;
       transform: scale(1.02);
+    }
+
+    /* LCARS Services Topology Diagram */
+    .lcars-topo-diagram-container {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      margin-top: 0.5rem;
+      margin-bottom: 1.25rem;
+      width: 100%;
+    }
+    .lcars-topo-host-card {
+      background: rgba(18, 18, 28, 0.95);
+      border: 2px solid var(--c-primary);
+      border-left: 14px solid var(--c-primary);
+      border-radius: 14px 14px 4px 4px;
+      padding: 1rem 1.25rem;
+      box-shadow: 0 4px 25px rgba(235, 148, 58, 0.15);
+      box-sizing: border-box;
+      width: 100%;
+    }
+    .lcars-topo-host-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.85rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid rgba(235, 148, 58, 0.25);
+    }
+    .lcars-topo-host-title {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .lcars-topo-host-icon {
+      font-size: 1.4rem;
+    }
+    .lcars-topo-host-label {
+      font-family: var(--font-family);
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--c-primary);
+    }
+    .lcars-topo-host-body {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+    }
+    .lcars-topo-host-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .lcars-topo-host-stat .stat-label {
+      font-family: var(--font-family);
+      font-size: 0.78rem;
+      letter-spacing: 0.05em;
+      color: var(--c-almond);
+      text-transform: uppercase;
+    }
+    .lcars-topo-host-stat strong {
+      font-family: var(--mono-family);
+      font-size: 0.96rem;
+      color: #fff;
+    }
+    .topo-host-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .topo-mini-bar {
+      height: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+      overflow: hidden;
+      width: 100%;
+    }
+    .topo-mini-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--c-primary), var(--c-secondary));
+      transition: width 0.3s ease;
+    }
+
+    /* LCARS Bus Lines (SVG Traces / Circuits) */
+    .lcars-topo-bus-banner {
+      width: 100%;
+      position: relative;
+      margin: 0;
+      padding: 0.2rem 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .lcars-topo-bus-label {
+      font-family: var(--font-family);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--c-gold);
+      background: #000;
+      padding: 0.15rem 0.6rem;
+      border-radius: 4px;
+      border: 1px solid rgba(235, 148, 58, 0.3);
+      margin-bottom: -6px;
+      z-index: 2;
+    }
+    .lcars-topo-bus-svg {
+      width: 100%;
+      height: 48px;
+      display: block;
+      filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.25));
+    }
+    @keyframes circuitPulseFlow {
+      0% { stroke-dashoffset: 40; }
+      100% { stroke-dashoffset: 0; }
+    }
+    @keyframes circuitNodeGlow {
+      0%, 100% { opacity: 0.75; transform: scale(1); filter: drop-shadow(0 0 2px currentColor); }
+      50% { opacity: 1; transform: scale(1.3); filter: drop-shadow(0 0 8px currentColor); }
+    }
+    .circuit-bus-pulse {
+      animation: circuitPulseFlow 1.6s linear infinite;
+    }
+    .circuit-pod-trace {
+      animation: circuitPulseFlow 2.4s linear infinite reverse;
+    }
+    .circuit-node-pulse {
+      transform-origin: center;
+      transform-box: fill-box;
+      animation: circuitNodeGlow 2s ease-in-out infinite;
+    }
+
+    /* Service Pod Capsule */
+    .srv-capsule {
+      border-radius: 12px 4px 12px 4px !important;
+      border-left: 6px solid var(--c-primary) !important;
+      background: rgba(14, 16, 28, 0.88) !important;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 0 10px rgba(235, 148, 58, 0.04);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .srv-capsule:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), 0 0 12px rgba(235, 148, 58, 0.25);
+    }
+    .srv-port-host-indicator {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin: 0.2rem 0 0.4rem 0;
+    }
+    .srv-host-badge {
+      font-family: var(--mono-family);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--c-secondary);
+      border: 1px solid rgba(186, 164, 229, 0.25);
+      letter-spacing: 0.04em;
+    }
+
+    /* DevTeam Kanban Enhancements */
+    @keyframes lcarsPulse {
+      0%, 100% { opacity: 0.3; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    .devteam-task-card {
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .devteam-task-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), 0 0 10px rgba(235, 148, 58, 0.2);
+    }
+    .devteam-status-badge.pulse span:first-child {
+      animation: lcarsPulse 1.2s infinite ease-in-out;
+    }
+    .devteam-card-details {
+      animation: fadeIn 0.2s ease-out;
+    }
+
+    /* Service Node Resource Rows */
+    .srv-resource-row {
+      display: flex;
+      gap: 0.75rem;
+      margin: 0.45rem 0;
+      padding: 0.35rem 0.5rem;
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .srv-resource-item {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+    .srv-resource-label {
+      font-family: var(--mono-family);
+      font-size: 0.72rem;
+      color: rgba(255, 255, 255, 0.7);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .srv-res-val {
+      color: #fff;
+      font-weight: 700;
+    }
+    .srv-res-bar {
+      height: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 2px;
+      overflow: hidden;
+      width: 100%;
+    }
+    .srv-res-fill {
+      height: 100%;
+      background: var(--c-primary);
+      transition: width 0.3s ease;
+    }
+    .srv-res-fill-mem {
+      background: var(--c-secondary);
     }
 
     /* Scanner Header Bar */
@@ -1544,9 +2229,9 @@
       padding-bottom: 0.25rem;
     }
     .lcars-msg-time {
-      color: rgba(255, 255, 255, 0.5);
+      color: var(--c-text-muted);
       font-family: var(--mono-family);
-      font-size: 0.74rem;
+      font-size: 0.76rem;
     }
     .lcars-msg-body {
       font-family: var(--mono-family);
@@ -1906,6 +2591,29 @@
       color: #000;
       box-shadow: 0 0 14px var(--c-primary);
     }
+    .lcars-btn-pill {
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid var(--c-gold);
+      color: var(--c-gold);
+      font-family: var(--font-family);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 0.25rem 0.75rem;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-transform: uppercase;
+    }
+    .lcars-btn-pill:hover {
+      background: rgba(237, 179, 120, 0.25);
+    }
+    .lcars-btn-pill.active {
+      background: var(--c-gold);
+      color: #000;
+      font-weight: 800;
+      box-shadow: 0 0 10px rgba(237, 179, 120, 0.7);
+    }
     .agent-subview {
       display: none;
     }
@@ -2123,9 +2831,9 @@
     .bar-10 { width: 5%; background-color: var(--c-butterscotch); }
 
     footer {
-      padding: 0.4rem 0.8rem;
-      font-size: 0.78rem;
-      color: rgba(255, 255, 255, 0.5);
+      padding: 0.45rem 0.85rem;
+      font-size: 0.8rem;
+      color: var(--c-text-muted);
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
@@ -2133,6 +2841,54 @@
       font-family: var(--mono-family);
     }
     footer a { color: var(--c-primary); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    /* ==========================================================================
+       WCAG AA ACCESSIBILITY: FOCUS-VISIBLE, DISABLED & KIOSK READABILITY
+       ========================================================================== */
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    [tabindex]:focus-visible,
+    .top-vital-badge:focus-visible {
+      outline: 2px solid var(--c-focus-ring);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px rgba(136, 153, 255, 0.35);
+    }
+
+    button:disabled,
+    input:disabled,
+    select:disabled,
+    textarea:disabled,
+    .lcars-pill-btn:disabled,
+    .left-action-btn:disabled,
+    [aria-disabled="true"] {
+      opacity: 0.52;
+      cursor: not-allowed !important;
+      filter: grayscale(0.35);
+      pointer-events: none;
+    }
+
+    /* Tabular numerals for jitter-free live metrics on 24/7 Kiosk display */
+    .vital-badge-num,
+    .card-metric,
+    .banner-stardate,
+    .srv-res-val,
+    table td,
+    table th {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Consistent table hover & readability across all dark themes */
+    table tbody tr:hover {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+    table th {
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
 
     /* ==========================================================================
        RESPONSIVE BREAKPOINTS (KEIN HORIZONTALER OVERFLOW)

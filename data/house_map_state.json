@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "devices": {
+    "solar": {
+      "room": "dg_terrasse",
+      "x": 2.6,
+      "y": 1.2
+    },
+    "wohnzimmer": {
+      "room": "eg_wohnen",
+      "x": 4.25,
+      "y": 1.3
+    },
+    "kuche": {
+      "room": "eg_kuche",
+      "x": 2.95,
+      "y": 9.6
+    },
+    "schlafzimmer": {
+      "room": "dg_studio",
+      "x": 3.5,
+      "y": 3.15
+    },
+    "buro": {
+      "room": "dg_studio",
+      "x": 0.4,
+      "y": 7.6
+    },
+    "cleo": {
+      "room": "og_eltern",
+      "x": 3.75,
+      "y": 0.4
+    },
+    "flur_oben": {
+      "room": "og_flur",
+      "x": 0.3,
+      "y": 5.6
+    },
+    "dachterassen_tur": {
+      "room": "dg_studio",
+      "x": 2.65,
+      "y": 3.1
+    },
+    "sensor_5": {
+      "room": "eg_ab",
+      "x": 0.3,
+      "y": 4.95
+    },
+    "sensor_6": {
+      "room": "og_bad",
+      "x": 2.3,
+      "y": 5.2
+    },
+    "t315_tempsensor": {
+      "room": "dg_studio",
+      "x": 2.2,
+      "y": 6.8
+    },
+    "t315_humisensor": {
+      "room": "dg_studio",
+      "x": 2.6,
+      "y": 6.8
+    },
+    "esstisch": {
+      "room": "eg_wohnen",
+      "x": 3.0,
+      "y": 4.9
+    },
+    "licht_18": {
+      "room": "dg_keller"
+    },
+    "bodenlampe": {
+      "room": "eg_wohnen",
+      "x": 0.6,
+      "y": 0.55
+    },
+    "christophs_energiespeicher": {
+      "room": "dg_terrasse"
+    },
+    "decke1": {
+      "room": "eg_wohnen",
+      "x": 2.2,
+      "y": 1.55
+    },
+    "decke2": {
+      "room": "eg_wohnen",
+      "x": 2.6,
+      "y": 1.9
+    },
+    "decke3": {
+      "room": "eg_wohnen",
+      "x": 2.1,
+      "y": 2.05
+    },
+    "licht_15": {
+      "room": "eg_wohnen",
+      "x": 3.0,
+      "y": 4.35
+    }
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LCARS Login Interface Template for agydashboard (*.pimmel.site).
+LCARS Login Interface Template for agydashboard (*.dragonhouse.space).
 Styled according to authentic Star Trek LCARS design specifications.
 """
 
@@ -23,7 +23,7 @@ LOGIN_HTML = """<!DOCTYPE html>
       --c-blue: #8899ff;          /* Bluey */
       --c-almond: #d29b7f;        /* Almond */
       --c-butterscotch: #ea9c72;  /* Butterscotch */
-      --c-red: #cf4f4f;           /* Mars Red / Danger */
+      --c-red: #ef6a6a;           /* Mars Red / Danger (WCAG AA 5.97:1) */
       --c-gold: #edb378;          /* Barley Gold */
       --c-green: #44dd88;
       --c-card-bg: rgba(18, 18, 26, 0.95);
@@ -188,10 +188,21 @@ LOGIN_HTML = """<!DOCTYPE html>
 
     .btn-reset {
       background-color: var(--c-red);
-      color: #ffffff;
+      color: #000000;
     }
 
-    .btn-reset:hover { filter: brightness(1.15); }
+    .btn-reset:hover { filter: brightness(1.12); }
+
+    button:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px rgba(235, 148, 58, 0.4);
+    }
+
+    button:disabled, input:disabled {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
 
     .status-box {
       margin-top: 1.5rem;
@@ -231,8 +242,8 @@ LOGIN_HTML = """<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       font-family: var(--mono-family);
-      font-size: 0.75rem;
-      color: #777777;
+      font-size: 0.78rem;
+      color: #a3adc0;
     }
   </style>
 </head>
@@ -256,7 +267,7 @@ LOGIN_HTML = """<!DOCTYPE html>
         <span style="font-size:1.2rem;">🛡️</span>
         <div>
           <div style="font-weight:700; color:#fff;" id="targetServiceTitle">GESCHÜTZTER SUBRAUM-DIENST</div>
-          <div style="font-size:0.8rem; color:#aaa;" id="targetServiceDesc">Identifikation erforderlich für Zugriff auf *.pimmel.site</div>
+          <div style="font-size:0.8rem; color:#aaa;" id="targetServiceDesc">Identifikation erforderlich für Zugriff auf *.dragonhouse.space</div>
         </div>
       </div>
 
@@ -311,7 +322,7 @@ LOGIN_HTML = """<!DOCTYPE html>
     <!-- Footer -->
     <div class="lcars-footer">
       <span>RESTRICTED ACCESS // STARFLEET COMMAND</span>
-      <span>NODE: BIGGERPIMMEL // LINUX 6.x</span>
+      <span>NODE: HOMESERVER // LINUX 6.x</span>
     </div>
   </div>
 

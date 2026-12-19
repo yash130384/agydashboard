@@ -1,0 +1,731 @@
+/* ==========================================================================
+   VISIONARY GLASS DESIGN SYSTEM & THEME TOKENS
+   Electric Mint & Ocean Blue // Glassmorphism Core
+   ========================================================================== */
+
+:root {
+  /* Visionary Glass Design Tokens */
+  --vg-primary: #006194;
+  --vg-primary-hover: #0284c7;
+  --vg-primary-fixed: #cce5ff;
+  --vg-primary-fixed-dim: #93ccff;
+  --vg-primary-container: #007bb9;
+  --vg-on-primary: #ffffff;
+  --vg-on-primary-container: #fdfcff;
+  --vg-on-primary-fixed: #001d31;
+  --vg-on-primary-fixed-variant: #004b73;
+
+  --vg-secondary: #006a61;
+  --vg-secondary-hover: #0d9488;
+  --vg-secondary-container: #86f2e4;
+  --vg-secondary-fixed: #89f5e7;
+  --vg-secondary-fixed-dim: #6bd8cb;
+  --vg-on-secondary: #ffffff;
+  --vg-on-secondary-container: #006f66;
+  --vg-on-secondary-fixed: #00201d;
+  --vg-on-secondary-fixed-variant: #005049;
+
+  --vg-tertiary: #006387;
+  --vg-tertiary-container: #007da9;
+  --vg-tertiary-fixed: #c4e7ff;
+  --vg-tertiary-fixed-dim: #7bd0ff;
+  --vg-on-tertiary: #ffffff;
+  --vg-on-tertiary-container: #fcfcff;
+
+  --vg-surface: #f6faff;
+  --vg-surface-container: #e8eff7;
+  --vg-surface-container-high: #e2e9f1;
+  --vg-surface-container-low: #edf4fc;
+  --vg-surface-container-lowest: #ffffff;
+  --vg-surface-container-highest: #dce3eb;
+  --vg-surface-variant: #dce3eb;
+  --vg-surface-tint: #006398;
+  --vg-surface-dim: #d4dbe3;
+
+  --vg-background: #f6faff;
+  --vg-on-background: #151c22;
+  --vg-on-surface: #151c22;
+  --vg-on-surface-variant: #3f4850;
+
+  --vg-outline: #707881;
+  --vg-outline-variant: #bfc7d2;
+  --vg-error: #ba1a1a;
+  --vg-error-container: #ffdad6;
+  --vg-on-error: #ffffff;
+  --vg-on-error-container: #93000a;
+
+  --vg-glass-bg: rgba(255, 255, 255, 0.75);
+  --vg-glass-border: rgba(255, 255, 255, 0.6);
+  --vg-glass-border-subtle: rgba(255, 255, 255, 0.2);
+  --vg-glass-shadow: 0 10px 30px rgba(2, 132, 199, 0.08);
+
+  --vg-font: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ==========================================================================
+   GLASSMORPHISM UTILITY CLASSES
+   ========================================================================== */
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 10px 30px rgba(2, 132, 199, 0.08);
+}
+
+.glass-panel-dark {
+  background: rgba(42, 49, 55, 0.75);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+/* Atomic Tailwind-equivalent utility classes for local/offline styling */
+.bg-white\/70,
+.bg-white-70 {
+  background-color: rgba(255, 255, 255, 0.7) !important;
+}
+
+.backdrop-blur-md {
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+.border-white\/20,
+.border-white-20 {
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+.rounded-2xl {
+  border-radius: 1rem !important;
+}
+
+.shadow-sm {
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
+}
+
+/* Composite Glass Card */
+.vision-glass-card {
+  background-color: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+/* Header theme toggle button */
+.theme-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 97, 148, 0.15);
+  color: #cce5ff;
+  font-family: var(--vg-font);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+.theme-toggle-pill:hover {
+  background: rgba(0, 97, 148, 0.3);
+  border-color: rgba(255, 255, 255, 0.6);
+  transform: translateY(-1px);
+}
+.theme-toggle-pill:active {
+  transform: translateY(0);
+}
+
+/* ==========================================================================
+   VISION GLASS THEME OVERRIDES ([data-theme="vision-glass"])
+   ========================================================================== */
+
+[data-theme="vision-glass"] {
+  --bg: #f6faff;
+  --font-family: var(--vg-font);
+  --mono-family: 'Share Tech Mono', monospace;
+
+  /* Theme palette mapped to Vision Glass (WCAG AA >= 4.5:1 on light glass) */
+  --c-primary: #005a8c;        /* Deep Ocean Blue (7.28:1) */
+  --c-secondary: #00665d;      /* Deep Mint Teal (6.72:1) */
+  --c-blue: #0369a1;           /* Ocean Blue (5.73:1) */
+  --c-almond: #0f766e;         /* Teal Accent (5.27:1) */
+  --c-butterscotch: #00698f;   /* Tertiary Ocean (5.87:1) */
+  --c-red: #b91c1c;            /* System Error (6.30:1) */
+  --c-gold: #005a8c;           /* Primary Highlight (7.28:1) */
+  --c-text: #151c22;           /* Primary Ink (16.7:1) */
+  --c-text-muted: #475569;     /* Slate Muted (7.28:1) */
+  --c-chart-grid: rgba(15, 23, 42, 0.12);
+  --c-focus-ring: #005a8c;
+  --c-card-bg: rgba(255, 255, 255, 0.84);
+  --c-card-border: rgba(15, 23, 42, 0.14);
+
+  --elbow-top: #005a8c;
+  --elbow-bottom: #00665d;
+  --banner-color: #005a8c;
+  --data-cascade-color: #00665d;
+  --nav-active: #005a8c;
+}
+
+[data-theme="vision-glass"] body {
+  background: linear-gradient(135deg, #eef5fc 0%, #f6faff 50%, #e6f4f2 100%) !important;
+  color: #151c22 !important;
+  font-family: var(--vg-font) !important;
+}
+
+[data-theme="vision-glass"] .wrap-standard {
+  background: transparent !important;
+}
+
+/* Top Navigation / App Bar in Vision Glass */
+[data-theme="vision-glass"] .left-frame-top {
+  background: rgba(255, 255, 255, 0.8) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  box-shadow: 0 4px 20px rgba(0, 97, 148, 0.08) !important;
+  border-radius: 1rem !important;
+  min-height: 80px !important;
+  padding: 0.75rem 1rem !important;
+}
+
+[data-theme="vision-glass"] .left-frame-top button {
+  color: #006194 !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.01em !important;
+}
+
+[data-theme="vision-glass"] .right-frame-top {
+  background: rgba(255, 255, 255, 0.75) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 4px 20px rgba(2, 132, 199, 0.08) !important;
+  padding: 0.6rem 1rem !important;
+}
+
+[data-theme="vision-glass"] .right-frame-top::before,
+[data-theme="vision-glass"] .right-frame-top::after {
+  display: none !important;
+}
+
+[data-theme="vision-glass"] .banner-container {
+  padding-left: 0.5rem !important;
+}
+
+[data-theme="vision-glass"] .banner-title {
+  color: #006194 !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+}
+
+[data-theme="vision-glass"] .banner-stardate {
+  color: #006a61 !important;
+}
+
+[data-theme="vision-glass"] .banner-user-badge {
+  background: rgba(0, 97, 148, 0.08) !important;
+  border: 1px solid rgba(0, 97, 148, 0.2) !important;
+  color: #006194 !important;
+}
+
+[data-theme="vision-glass"] .banner-user-badge #topUserDisplay {
+  color: #006194 !important;
+}
+
+[data-theme="vision-glass"] .banner-comm-link {
+  background: rgba(0, 106, 97, 0.08) !important;
+  border: 1px solid rgba(0, 106, 97, 0.25) !important;
+  color: #006a61 !important;
+}
+
+[data-theme="vision-glass"] .top-vital-badge {
+  background: rgba(255, 255, 255, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.7) !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+  color: #151c22 !important;
+}
+
+[data-theme="vision-glass"] .top-vital-badge .vital-badge-label {
+  color: #475569 !important;
+}
+
+[data-theme="vision-glass"] .top-vital-badge .vital-badge-num {
+  color: #005a8c !important;
+  font-weight: 700 !important;
+}
+
+[data-theme="vision-glass"] .bar-panel {
+  display: none !important;
+}
+
+/* Left Navigation Pillar in Vision Glass */
+[data-theme="vision-glass"] .left-frame {
+  background: transparent !important;
+  width: var(--lfw);
+}
+
+[data-theme="vision-glass"] .nav-pillar {
+  gap: 0.5rem !important;
+}
+
+[data-theme="vision-glass"] .lcars-pill-btn {
+  background: rgba(255, 255, 255, 0.75) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  border-radius: 0.85rem !important;
+  color: #151c22 !important;
+  font-family: var(--vg-font) !important;
+  font-size: 0.95rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  padding: 0.65rem 1rem !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03) !important;
+  transition: all 0.2s ease !important;
+}
+
+[data-theme="vision-glass"] .lcars-pill-btn:hover {
+  background: rgba(232, 239, 247, 0.95) !important;
+  border-color: rgba(0, 97, 148, 0.3) !important;
+  color: #006194 !important;
+  transform: translateX(2px);
+}
+
+[data-theme="vision-glass"] .lcars-pill-btn.active {
+  background: linear-gradient(135deg, #006194 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 16px rgba(0, 97, 148, 0.25) !important;
+}
+
+[data-theme="vision-glass"] .lcars-pill-btn.active::before {
+  content: '' !important;
+  display: none !important;
+}
+
+[data-theme="vision-glass"] .lcars-sub-pill {
+  margin-left: 0.5rem !important;
+  width: calc(100% - 0.5rem) !important;
+  font-size: 0.82rem !important;
+  padding: 0.45rem 0.85rem !important;
+}
+
+[data-theme="vision-glass"] .left-elbow-bottom {
+  display: none !important;
+}
+
+[data-theme="vision-glass"] .left-action-btn {
+  background: rgba(255, 255, 255, 0.75) !important;
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  border-radius: 0.75rem !important;
+  color: #151c22 !important;
+  font-family: var(--vg-font) !important;
+  font-size: 0.8rem !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
+}
+
+[data-theme="vision-glass"] .left-action-btn:hover {
+  background: rgba(232, 239, 247, 0.95) !important;
+  color: #006194 !important;
+  border-color: rgba(0, 97, 148, 0.25) !important;
+}
+
+/* Main Content & Cards in Vision Glass */
+[data-theme="vision-glass"] .right-frame {
+  background: transparent !important;
+}
+
+[data-theme="vision-glass"] .right-frame-inner-corner,
+[data-theme="vision-glass"] .right-frame::after {
+  display: none !important;
+}
+
+[data-theme="vision-glass"] .bar-panel-bottom {
+  display: none !important;
+}
+
+[data-theme="vision-glass"] .lcars-card {
+  background: rgba(255, 255, 255, 0.75) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 10px 30px rgba(2, 132, 199, 0.08) !important;
+  color: #151c22 !important;
+}
+
+[data-theme="vision-glass"] .lcars-header-bar h2 {
+  font-family: var(--vg-font) !important;
+  font-weight: 800 !important;
+  color: #006194 !important;
+  letter-spacing: -0.01em !important;
+}
+
+[data-theme="vision-glass"] .card-head-title {
+  font-family: var(--vg-font) !important;
+  font-weight: 700 !important;
+  color: #006194 !important;
+}
+
+[data-theme="vision-glass"] .card-metric {
+  color: #006194 !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 800 !important;
+}
+
+[data-theme="vision-glass"] .card-metric-sub {
+  color: #475569 !important;
+}
+
+[data-theme="vision-glass"] .lcars-pill-tag {
+  background: rgba(0, 102, 93, 0.12) !important;
+  border: 1px solid rgba(0, 102, 93, 0.3) !important;
+  color: #00665d !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 700 !important;
+  border-radius: 9999px !important;
+}
+
+[data-theme="vision-glass"] footer {
+  color: #475569 !important;
+  font-family: var(--vg-font) !important;
+  font-size: 0.8rem !important;
+  padding: 0.8rem 1rem !important;
+}
+
+/* ==========================================================================
+   VISION GLASS: UNIVERSAL SECTION & WIDGET POLISH
+   ========================================================================== */
+
+/* Sub-navigation & Tab Pills */
+[data-theme="vision-glass"] .lcars-subnav-pill,
+[data-theme="vision-glass"] .subnav-pill,
+[data-theme="vision-glass"] .room-btn,
+[data-theme="vision-glass"] .pulsecast-filter-btn,
+[data-theme="vision-glass"] .btn-filter,
+[data-theme="vision-glass"] .tab-btn,
+[data-theme="vision-glass"] .range-btn {
+  background: rgba(255, 255, 255, 0.7) !important;
+  border: 1px solid rgba(0, 106, 97, 0.2) !important;
+  color: #006a61 !important;
+  border-radius: 9999px !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03) !important;
+  transition: all 0.2s ease !important;
+}
+
+[data-theme="vision-glass"] .lcars-subnav-pill.active,
+[data-theme="vision-glass"] .subnav-pill.active,
+[data-theme="vision-glass"] .room-btn.active,
+[data-theme="vision-glass"] .pulsecast-filter-btn.active,
+[data-theme="vision-glass"] .btn-filter.active,
+[data-theme="vision-glass"] .range-btn.active-range {
+  background: #006a61 !important;
+  color: #ffffff !important;
+  border-color: #006a61 !important;
+  box-shadow: 0 4px 12px rgba(0, 106, 97, 0.25) !important;
+}
+
+/* Action & Control Buttons */
+[data-theme="vision-glass"] .left-action-btn,
+[data-theme="vision-glass"] .btn-scan-trigger,
+[data-theme="vision-glass"] .btn-action,
+[data-theme="vision-glass"] button.btn,
+[data-theme="vision-glass"] .action-btn {
+  background: rgba(255, 255, 255, 0.8) !important;
+  border: 1px solid rgba(0, 97, 148, 0.3) !important;
+  color: #006194 !important;
+  border-radius: 0.75rem !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+  transition: all 0.2s ease !important;
+}
+
+[data-theme="vision-glass"] .left-action-btn:hover,
+[data-theme="vision-glass"] .btn-scan-trigger:hover,
+[data-theme="vision-glass"] .btn-action:hover {
+  background: #006194 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0, 97, 148, 0.2) !important;
+}
+
+/* Tables in Glass Theme */
+[data-theme="vision-glass"] table.data-table,
+[data-theme="vision-glass"] table.services-table,
+[data-theme="vision-glass"] table.lcars-table,
+[data-theme="vision-glass"] table {
+  background: rgba(255, 255, 255, 0.6) !important;
+  border-radius: 0.85rem !important;
+  overflow: hidden !important;
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  border: 1px solid rgba(0, 106, 97, 0.15) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.02) !important;
+}
+
+[data-theme="vision-glass"] th {
+  background: rgba(0, 106, 97, 0.08) !important;
+  color: #006a61 !important;
+  font-family: var(--vg-font) !important;
+  font-weight: 700 !important;
+  border-bottom: 1px solid rgba(0, 106, 97, 0.15) !important;
+  padding: 0.6rem 0.85rem !important;
+}
+
+[data-theme="vision-glass"] td {
+  color: #151c22 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important;
+  padding: 0.55rem 0.85rem !important;
+}
+
+[data-theme="vision-glass"] tr:last-child td {
+  border-bottom: none !important;
+}
+
+/* Status Badges */
+[data-theme="vision-glass"] .badge-status.badge-online,
+[data-theme="vision-glass"] .badge-online {
+  background: rgba(0, 106, 97, 0.12) !important;
+  color: #006a61 !important;
+  border: 1px solid rgba(0, 106, 97, 0.3) !important;
+  border-radius: 9999px !important;
+  font-weight: 700 !important;
+}
+
+[data-theme="vision-glass"] .badge-status.badge-offline,
+[data-theme="vision-glass"] .badge-offline {
+  background: rgba(186, 26, 26, 0.12) !important;
+  color: #ba1a1a !important;
+  border: 1px solid rgba(186, 26, 26, 0.3) !important;
+  border-radius: 9999px !important;
+  font-weight: 700 !important;
+}
+
+/* Service Nodes, Topo Boxes & Scanner Boxes */
+[data-theme="vision-glass"] .scanner-dashboard-box,
+[data-theme="vision-glass"] .lcars-topo-host-card,
+[data-theme="vision-glass"] .ha-room-card,
+[data-theme="vision-glass"] .pulsecast-item-card,
+[data-theme="vision-glass"] .fantasy-card-box,
+[data-theme="vision-glass"] .solar-metric-box {
+  background: rgba(255, 255, 255, 0.75) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.8) !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.06) !important;
+  color: #151c22 !important;
+}
+
+/* Terminal & Log Text Boxes */
+[data-theme="vision-glass"] .cmd-text-box,
+[data-theme="vision-glass"] .terminal-box,
+[data-theme="vision-glass"] .log-output-box {
+  background: rgba(240, 244, 248, 0.85) !important;
+  color: #006194 !important;
+  border: 1px solid rgba(0, 97, 148, 0.15) !important;
+  border-radius: 0.6rem !important;
+}
+
+[data-theme="vision-glass"] .theme-toggle-pill {
+  background: #005a8c !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.6) !important;
+  box-shadow: 0 2px 8px rgba(0, 90, 140, 0.25) !important;
+}
+
+/* ==========================================================================
+   VISION GLASS: LIGHT-MODE READABILITY & WCAG AA CONTRAST FIXES
+   (Inputs, Modals, Chat, Theme-Cards, Progress Bars, Inline Dark-Mode Colors)
+   ========================================================================== */
+
+/* Inputs, Selects, Textareas */
+[data-theme="vision-glass"] .lcars-input,
+[data-theme="vision-glass"] .lcars-select,
+[data-theme="vision-glass"] .lcars-chat-input,
+[data-theme="vision-glass"] input[type="text"],
+[data-theme="vision-glass"] input[type="password"],
+[data-theme="vision-glass"] input[type="number"],
+[data-theme="vision-glass"] input[type="search"],
+[data-theme="vision-glass"] select,
+[data-theme="vision-glass"] textarea {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #151c22 !important;
+  border: 1px solid rgba(0, 90, 140, 0.32) !important;
+}
+
+[data-theme="vision-glass"] ::placeholder {
+  color: #475569 !important;
+  opacity: 1 !important;
+}
+
+/* Chat Log & Messages */
+[data-theme="vision-glass"] .lcars-chat-log,
+[data-theme="vision-glass"] .lcars-chat-container {
+  background: rgba(240, 246, 252, 0.88) !important;
+  border-color: rgba(0, 90, 140, 0.22) !important;
+  color: #151c22 !important;
+}
+
+[data-theme="vision-glass"] .lcars-msg,
+[data-theme="vision-glass"] .lcars-msg-agent,
+[data-theme="vision-glass"] .lcars-msg-user {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(0, 90, 140, 0.25) !important;
+  color: #151c22 !important;
+}
+
+[data-theme="vision-glass"] .lcars-msg-body {
+  color: #151c22 !important;
+}
+
+[data-theme="vision-glass"] .lcars-msg-body pre {
+  background: #e8eff7 !important;
+  color: #0f172a !important;
+  border-color: rgba(0, 90, 140, 0.35) !important;
+}
+
+[data-theme="vision-glass"] .lcars-msg-time,
+[data-theme="vision-glass"] .perm-desc {
+  color: #475569 !important;
+}
+
+/* Modals & Overlays */
+[data-theme="vision-glass"] .lcars-modal-content,
+[data-theme="vision-glass"] .lcars-modal-box,
+[data-theme="vision-glass"] .modal-content {
+  background: #ffffff !important;
+  color: #151c22 !important;
+  border: 1px solid rgba(0, 90, 140, 0.28) !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22) !important;
+}
+
+/* Theme Selector Cards & Permission Cards */
+[data-theme="vision-glass"] .theme-btn,
+[data-theme="vision-glass"] .perm-checkbox-card,
+[data-theme="vision-glass"] .keypad-btn {
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: #151c22 !important;
+  border-color: rgba(0, 90, 140, 0.25) !important;
+}
+
+[data-theme="vision-glass"] .theme-btn.active-theme {
+  background: #e0f2fe !important;
+  border-color: #005a8c !important;
+  box-shadow: 0 0 0 2px rgba(0, 90, 140, 0.25) !important;
+}
+
+/* Progress Tracks, Resource Bars & URL Chips */
+[data-theme="vision-glass"] .lcars-bar-track,
+[data-theme="vision-glass"] .srv-res-bar {
+  background: rgba(15, 23, 42, 0.12) !important;
+}
+
+[data-theme="vision-glass"] .url-chip-btn,
+[data-theme="vision-glass"] .lcars-quick-btn,
+[data-theme="vision-glass"] .lcars-tag-btn {
+  background: rgba(0, 90, 140, 0.1) !important;
+  color: #005a8c !important;
+  border: 1px solid rgba(0, 90, 140, 0.3) !important;
+}
+
+[data-theme="vision-glass"] .url-chip-btn:hover,
+[data-theme="vision-glass"] .lcars-quick-btn:hover,
+[data-theme="vision-glass"] .lcars-tag-btn:hover {
+  background: #005a8c !important;
+  color: #ffffff !important;
+}
+
+/* Table row hover in light glass */
+[data-theme="vision-glass"] table tbody tr:hover {
+  background-color: rgba(0, 90, 140, 0.06) !important;
+}
+
+/* Override dark-mode inline light text (#fff/#eee/#ddd/#ccc/#aaa/#888/#666) inside light cards */
+[data-theme="vision-glass"] .lcars-card [style*="color:#fff"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #fff"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#ffffff"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #ffffff"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#eee"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #eee"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#ddd"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #ddd"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#ccc"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #ccc"],
+[data-theme="vision-glass"] .scanner-dashboard-box [style*="color:#fff"],
+[data-theme="vision-glass"] .scanner-dashboard-box [style*="color: #fff"] {
+  color: #151c22 !important;
+}
+
+/* Keep explicit white text on solid dark/colored buttons & badges */
+[data-theme="vision-glass"] .lcars-pill-btn.active,
+[data-theme="vision-glass"] .lcars-pill-btn.active *,
+[data-theme="vision-glass"] button[style*="background-color:var(--c-red)"],
+[data-theme="vision-glass"] button[style*="background: var(--c-red)"],
+[data-theme="vision-glass"] .btn-stop-service,
+[data-theme="vision-glass"] .lcars-chat-btn-send {
+  color: #ffffff !important;
+}
+
+[data-theme="vision-glass"] .lcars-card [style*="color:#aaa"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #aaa"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#888"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #888"],
+[data-theme="vision-glass"] .lcars-card [style*="color:#666"],
+[data-theme="vision-glass"] .lcars-card [style*="color: #666"],
+[data-theme="vision-glass"] .lcars-card [style*="rgba(255,255,255,0.5)"],
+[data-theme="vision-glass"] .lcars-card [style*="rgba(255, 255, 255, 0.5)"] {
+  color: #475569 !important;
+}
+
+/* Vision Glass Focus & Disabled States */
+[data-theme="vision-glass"] button:focus-visible,
+[data-theme="vision-glass"] a:focus-visible,
+[data-theme="vision-glass"] input:focus-visible,
+[data-theme="vision-glass"] select:focus-visible,
+[data-theme="vision-glass"] textarea:focus-visible {
+  outline: 2px solid #005a8c !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(0, 90, 140, 0.22) !important;
+}
+
+[data-theme="vision-glass"] button:disabled,
+[data-theme="vision-glass"] input:disabled,
+[data-theme="vision-glass"] select:disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+  background: rgba(226, 232, 240, 0.8) !important;
+  color: #475569 !important;
+}
+
+/* --- Kontrast-Fix: knallige Inline-Grün-Töne auf hellem Glass --- */
+[data-theme="vision-glass"] [style*="color:#00e676"],
+[data-theme="vision-glass"] [style*="color: #00e676"],
+[data-theme="vision-glass"] [style*="color:#10b981"] {
+  color: #046c4e !important;
+}
+[data-theme="vision-glass"] [style*="background:rgba(0,230,118,0.2)"],
+[data-theme="vision-glass"] [style*="background: rgba(0,230,118,0.2)"] {
+  background: rgba(4, 108, 78, 0.12) !important;
+}
+[data-theme="vision-glass"] [style*="background:#00e676"] {
+  background: #046c4e !important;
+  color: #ffffff !important;
+}
