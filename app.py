@@ -73,7 +73,7 @@ if psutil:
 # Flask Import (zwingend erforderlich; Fallback-HTTP-Server wurde entfernt)
 from flask import Flask, jsonify, render_template, render_template_string, request, send_from_directory, send_file, Response, stream_with_context, redirect, make_response
 USE_FLASK = True
-ASSET_VERSION = "15"  # bei jeder Änderung an static/css|lcars*.css bzw. static/js/lcars_dashboard.js erhöhen (Cache-Busting)
+ASSET_VERSION = "16"  # bei jeder Änderung an static/css|lcars*.css bzw. static/js/lcars_dashboard.js erhöhen (Cache-Busting)
 
 # Sekundär-Services (ESPN, Cycle, Knowledge, Research) werden erst on-demand beim ersten Request geladen
 espn_client = None
@@ -2977,6 +2977,16 @@ if USE_FLASK:
 
     from house_routes import register_house_routes
     register_house_routes(app, ha_service, _is_section_authorized)
+
+    from mobile_routes import register_mobile_routes
+    register_mobile_routes(
+        app,
+        ha_service,
+        _is_section_authorized,
+        _is_dashboard_authenticated,
+        _get_current_user,
+        ASSET_VERSION,
+    )
 
     from auth_routes import (
         _get_lcars_cookie_domain,

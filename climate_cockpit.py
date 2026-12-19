@@ -52,8 +52,22 @@ _DEMO_STATE = {
         "sensor.cleo_luftfeuchtigkeit": 53.0,
     },
     "lights": {
-        "light.esstisch": {"on": True, "brightness_pct": 80, "has_brightness": True},
-        "light.bodenlampe": {"on": True, "brightness_pct": 60, "has_brightness": True},
+        "light.esstisch": {
+            "on": True,
+            "brightness_pct": 80,
+            "has_brightness": True,
+            "supported_color_modes": ["color_temp"],
+            "color_temp_kelvin": 2900,
+            "min_color_temp_kelvin": 2200,
+            "max_color_temp_kelvin": 6500,
+        },
+        "light.bodenlampe": {
+            "on": True,
+            "brightness_pct": 60,
+            "has_brightness": True,
+            "supported_color_modes": ["rgb"],
+            "rgb_color": [255, 196, 120],
+        },
         "light.decke1": {"on": False, "brightness_pct": 100, "has_brightness": True},
         "light.decke2": {"on": False, "brightness_pct": 100, "has_brightness": True},
         "light.decke3": {"on": False, "brightness_pct": 100, "has_brightness": True},
@@ -98,6 +112,7 @@ def _get_demo_ha_states():
                     "temperature": t["target"],
                     "min_temp": 14.0,
                     "max_temp": 26.0,
+                    "hvac_modes": ["heat", "off"],
                     "hvac_action": t["hvac_action"],
                 },
                 "last_changed": now_iso,
@@ -127,6 +142,26 @@ def _get_demo_ha_states():
                 "last_changed": now_iso,
             })
 
+        solar_demo = [
+            ("sensor.christophs_energiespeicher_solarleistung", "640", "Solarleistung", "power", "W"),
+            ("sensor.christophs_energiespeicher_ladestand", "78", "Akkustand", "battery", "%"),
+            ("sensor.christophs_energiespeicher_akkuleistung", "210", "Akkuleistung", "power", "W"),
+            ("sensor.system_casa_de_christoph_hausbedarf", "430", "Hausbedarf", "power", "W"),
+            ("sensor.ecotracker_netznutzung", "0", "Netznutzung", "power", "W"),
+            ("sensor.system_casa_de_christoph_ertrag_gesamt", "412.6", "Ertrag Gesamt", "energy", "kWh"),
+        ]
+        for eid, val, fname, dc, unit in solar_demo:
+            states.append({
+                "entity_id": eid,
+                "state": val,
+                "attributes": {
+                    "friendly_name": fname,
+                    "device_class": dc,
+                    "unit_of_measurement": unit,
+                },
+                "last_changed": now_iso,
+            })
+
         light_names = {
             "light.esstisch": "Esstisch",
             "light.bodenlampe": "Bodenlampe",
@@ -139,10 +174,18 @@ def _get_demo_ha_states():
         }
         for eid, lcfg in _DEMO_STATE["lights"].items():
             attrs = {"friendly_name": light_names.get(eid, eid)}
-            if lcfg.get("has_brightness"):
+            if lcfg.get("supported_color_modes"):
+                attrs["supported_color_modes"] = list(lcfg["supported_color_modes"])
+            elif lcfg.get("has_brightness"):
                 attrs["supported_color_modes"] = ["brightness"]
-                if lcfg["on"]:
-                    attrs["brightness"] = max(1, min(255, round(lcfg["brightness_pct"] * 255 / 100)))
+            if lcfg.get("has_brightness") and lcfg["on"]:
+                attrs["brightness"] = max(1, min(255, round(lcfg["brightness_pct"] * 255 / 100)))
+            if "color_temp_kelvin" in lcfg:
+                attrs["color_temp_kelvin"] = lcfg["color_temp_kelvin"]
+                attrs["min_color_temp_kelvin"] = lcfg.get("min_color_temp_kelvin", 2200)
+                attrs["max_color_temp_kelvin"] = lcfg.get("max_color_temp_kelvin", 6500)
+            if "rgb_color" in lcfg:
+                attrs["rgb_color"] = list(lcfg["rgb_color"])
             states.append({
                 "entity_id": eid,
                 "state": "on" if lcfg["on"] else "off",

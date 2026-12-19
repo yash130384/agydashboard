@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" id="metaThemeColor" content="#080d16">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DragonHouse">
+  <title>DragonHouse — Smart Home</title>
+  <link rel="manifest" href="/mobile/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/mobile-icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('lcars-theme') || 'classic';
+        var isVG = saved === 'vision-glass';
+        document.documentElement.setAttribute('data-theme', isVG ? 'vision-glass' : 'dark');
+        if (!isVG && saved && saved !== 'redalert') {
+          document.documentElement.setAttribute('data-accent', saved);
+        }
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', isVG ? '#f0f6fc' : '#080d16');
+      } catch (_) {}
+    })();
+  </script>
+  <script src="/static/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/css/mobile_app.css?v={{ asset_version }}">
+</head>
+<body>
+  <div class="m-app" id="mApp">
+    <!-- TOP BAR -->
+    <header class="m-topbar">
+      <div class="m-brand">
+        <img class="m-brand-icon" src="/static/icons/mobile-icon-192.png" alt="DragonHouse" width="32" height="32">
+        <div class="m-brand-text">
+          <div class="m-brand-title">DragonHouse</div>
+          <div class="m-brand-sub" id="mTopStatus">Lade Etagenpläne…</div>
+        </div>
+      </div>
+
+      <div class="m-top-actions">
+        <button type="button" class="m-stat-pill is-vent" id="mTopVentBtn" style="display:none;" aria-label="Lüftungshinweise öffnen">
+          <span>💨</span><span id="mTopVentCount">0</span>
+        </button>
+        <button type="button" class="m-stat-pill is-light" id="mTopLightsBtn" aria-label="Lichter umschalten oder anzeigen">
+          <span>💡</span><span id="mTopLightsCount">0</span>
+        </button>
+        <button type="button" class="m-icon-btn m-install-btn" id="mInstallBtn" style="display:none;" title="App installieren" aria-label="App installieren">
+          <span>⬇</span>
+        </button>
+        <button type="button" class="m-icon-btn" id="mThemeBtn" title="Hell/Dunkel umschalten" aria-label="Design umschalten">
+          <span id="mThemeIcon">☀️</span>
+        </button>
+        <button type="button" class="m-icon-btn" id="mRefreshBtn" title="Aktualisieren" aria-label="Aktualisieren">
+          <span class="m-refresh-glyph">⟳</span>
+        </button>
+        <a href="/" class="m-icon-btn m-desktop-link" title="Zum Haupt-Dashboard" aria-label="Haupt-Dashboard öffnen">
+          <span>⊞</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- iOS INSTALL HINT (nur auf iOS Safari im Browser) -->
+    <div class="m-banner m-ios-banner" id="mIosInstallHint" style="display:none;">
+      <span>📲 Zum Installieren: <strong>Teilen</strong> → <strong>„Zum Home-Bildschirm“</strong></span>
+      <button type="button" class="m-banner-close" id="mIosHintClose" aria-label="Hinweis schließen">✕</button>
+    </div>
+
+    <!-- VERBINDUNGS- / AUTH-BANNER -->
+    <div class="m-banner m-conn-banner" id="mConnBanner" style="display:none;" role="alert">
+      <span id="mConnBannerText">Verbindung unterbrochen</span>
+      <a href="/login?return_to=%2Fmobile" class="m-banner-action" id="mConnLoginLink" style="display:none;">Anmelden</a>
+      <button type="button" class="m-banner-action" id="mConnRetryBtn">Erneut</button>
+    </div>
+
+    <!-- ADAPTIVE WORKSPACE -->
+    <div class="m-workspace">
+      <!-- PRIMARY STAGE (Phone: Tab-Wechsel | Tablet: Linke Grundriss-Bühne) -->
+      <section class="m-stage">
+        <!-- Etagen-Auswahl -->
+        <div class="m-floor-strip" id="mFloorBar">
+          <div class="m-floor-tabs" id="mFloorTabs" role="tablist" aria-label="Etagen"></div>
+          <div class="m-outdoor-chip" id="mOutdoorChip" title="Außentemperatur &amp; Luftfeuchte">
+            <span>🌤️</span><span id="mOutdoorVal">--°</span>
+          </div>
+        </div>
+
+        <!-- PANEL 1: INTERAKTIVER GRUNDRISS -->
+        <div class="m-panel m-panel-plan is-active" id="mPanelPlan">
+          <div class="m-map-viewport" id="mMapViewport">
+            <svg id="mFloorSvg" class="m-floor-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Etagengrundriss"></svg>
+
+            <!-- Floating floor telemetry pill -->
+            <div class="m-map-hud-top">
+              <div class="m-hud-pill" id="mMapFloorStats">
+                <strong id="mHudFloorLabel">EG</strong>
+                <span id="mHudFloorMeta">—</span>
+              </div>
+              <span class="m-hud-demo" id="mDemoBadge" style="display:none;">DEMO</span>
+            </div>
+
+            <!-- Floating quick actions (floor lights off + zoom) -->
+            <div class="m-map-hud-bottom">
+              <button type="button" class="m-hud-btn is-lights-off" id="mFloorLightsOffBtn" style="display:none;">
+                <span>💡</span><span id="mFloorLightsOffLabel">Etage Aus</span>
+              </button>
+              <div class="m-zoom-controls" role="group" aria-label="Karten-Zoom">
+                <button type="button" class="m-zoom-btn" id="mZoomOutBtn" aria-label="Verkleinern">−</button>
+                <button type="button" class="m-zoom-btn m-zoom-reset" id="mZoomResetBtn" aria-label="Zoom zurücksetzen">1:1</button>
+                <button type="button" class="m-zoom-btn" id="mZoomInBtn" aria-label="Vergrößern">+</button>
+              </div>
+            </div>
+
+            <div class="m-gesture-hint" id="mGestureHint">Pinch-Zoom · Wischen = Etage · Tippen = Steuern</div>
+          </div>
+        </div>
+
+        <!-- PANEL 2: RÄUME & GERÄTE (nur Mobile-Tab) -->
+        <div class="m-panel m-panel-scroll" id="mPanelRooms">
+          <div class="m-filter-row" id="mMobileFilterRow" role="tablist" aria-label="Gerätefilter">
+            <button type="button" class="m-filter-pill is-active" data-filter="all">Alle</button>
+            <button type="button" class="m-filter-pill" data-filter="light">💡 Licht</button>
+            <button type="button" class="m-filter-pill" data-filter="climate">🌡️ Klima</button>
+            <button type="button" class="m-filter-pill" data-filter="sensor">👁️ Sensoren</button>
+            <button type="button" class="m-filter-pill" data-filter="other">🔌 Geräte</button>
+          </div>
+          <div class="m-rooms-list" id="mRoomsList"></div>
+        </div>
+
+        <!-- PANEL 3: KLIMA & LÜFTUNG (nur Mobile-Tab) -->
+        <div class="m-panel m-panel-scroll" id="mPanelClimate">
+          <div class="m-climate-wrap" id="mClimateList"></div>
+        </div>
+      </section>
+
+      <!-- SHEET SCRIM (nur Phone Bottom-Sheet) -->
+      <div class="m-sheet-scrim" id="mSheetScrim"></div>
+
+      <!-- ADAPTIVER INSPEKTOR (Phone: Slide-Up Bottom Sheet | Tablet: Permanentes Rechtes Panel) -->
+      <aside class="m-inspector" id="mInspector" aria-label="Steuerung und Details">
+        <div class="m-sheet-handle" id="mSheetHandle" aria-hidden="true"><span></span></div>
+
+        <!-- Inspector Header -->
+        <div class="m-insp-head">
+          <button type="button" class="m-insp-back" id="mInspBackBtn" style="display:none;" aria-label="Zurück zur Übersicht">
+            <span>‹</span><span>Übersicht</span>
+          </button>
+          <div class="m-insp-tabs" id="mTabletTabs" role="tablist">
+            <button type="button" class="m-insp-tab is-active" data-side-tab="rooms">Räume &amp; Geräte</button>
+            <button type="button" class="m-insp-tab" data-side-tab="climate">Klima &amp; Lüftung</button>
+          </div>
+          <div class="m-insp-title-wrap" id="mInspTitleWrap" style="display:none;">
+            <div class="m-insp-title" id="mInspTitle">Details</div>
+            <div class="m-insp-sub" id="mInspSub"></div>
+          </div>
+          <button type="button" class="m-insp-close" id="mInspCloseBtn" aria-label="Schließen">✕</button>
+        </div>
+
+        <!-- Inspector Scrollable Content -->
+        <div class="m-insp-body" id="mInspBody">
+          <div class="m-insp-loading">Lade zugeordnete Geräte…</div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- BOTTOM TAB BAR (nur Phone < 900px) -->
+    <nav class="m-tabbar" aria-label="Navigation">
+      <button type="button" class="m-tab is-active" data-tab="plan" id="mTabPlan">
+        <span class="m-tab-icon">🗺️</span>
+        <span class="m-tab-label">Grundriss</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="rooms" id="mTabRooms">
+        <span class="m-tab-icon">🏠</span>
+        <span class="m-tab-label">Räume</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="climate" id="mTabClimate">
+        <span class="m-tab-icon">💨</span>
+        <span class="m-tab-label">Klima</span>
+        <span class="m-tab-badge" id="mTabClimateBadge" style="display:none;">0</span>
+      </button>
+    </nav>
+
+    <!-- TOAST / UNDO -->
+    <div class="m-toast" id="mToast" role="status" aria-live="polite" style="display:none;">
+      <span id="mToastText"></span>
+      <button type="button" id="mToastUndo" class="m-toast-undo" style="display:none;">Rückgängig</button>
+    </div>
+  </div>
+
+  <script>
+    window.__MOBILE_USER = {{ user_json | default('{}') | safe }};
+  </script>
+  <script src="/static/js/mobile_app.js?v={{ asset_version }}"></script>
+</body>
+</html>

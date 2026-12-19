@@ -884,6 +884,10 @@ class HomeAssistantService:
         endpoint = f"/api/services/{domain}/{service}"
         res, code = self._make_request(endpoint, method="POST", data=service_data)
         if code in (200, 201):
+            with self._states_cache_lock:
+                self._states_cache_time = 0
+            with self._rooms_cache_lock:
+                self._rooms_cache_time = 0
             return {"success": True, "result": res, "code": code}
         else:
             err = res.get("error", str(res)) if isinstance(res, dict) else str(res)
