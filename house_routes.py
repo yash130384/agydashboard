@@ -161,6 +161,16 @@ def _normalize_stem(entity_id):
     if not local:
         return ""
 
+    # Mehrere baugleiche TIMMERFLOTTE-Sensoren erzeugt HA mit Entity-Suffixen
+    # (_2, _3, ...). Diese Nummer gehört zur Geräteidentität und darf nicht
+    # als Duplikat-Suffix entfernt werden, sonst fallen alle Sensoren auf ein
+    # einziges Gerät zusammen.
+    _timmer_num = ""
+    if local.startswith("timmerflotte_temp_hmd_sensor"):
+        m = _TRAILING_NUM_RE.search(local)
+        if m:
+            _timmer_num = m.group(0)
+
     changed = True
     while changed:
         changed = False
@@ -169,6 +179,9 @@ def _normalize_stem(entity_id):
             if new_local and new_local != local:
                 local = new_local
                 changed = True
+
+    if local.startswith("timmerflotte_temp_hmd_sensor"):
+        return "timmerflotte_temp_hmd_sensor" + _timmer_num
 
     if local.startswith("sensor_"):
         return local
